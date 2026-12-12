@@ -8,6 +8,7 @@
 
   const S = (EDS.state = { project: null, tab: 'eendraad', tool: null, sel: null, zoom: 1, planId: null, undo: [], redo: [], snap: '', dirty: false, pdfOpt: { format: 'A4', legende: true }, reveal: false });
   const PS = EDS.planState;
+  let fileHandle = null, fileDirty = false;
 
   /* ---------- opslag (in deze browser) ---------- */
   const KEY = 'draadplan.';
@@ -31,7 +32,10 @@
   let saveT = 0;
   const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 500); };
 
-  function setProject(p) {
+  function setProject(p, handle) {
+    fileHandle = handle || null; fileDirty = false;
+    if (handle) handles.set(p.id, handle);
+    else if (FS_OK) handles.get(p.id).then((h) => { if (h && S.project && S.project.id === p.id && !fileHandle) { fileHandle = h; fileDirty = true; renderTop(); } });
     S.project = p; S.snap = JSON.stringify(p); S.undo = []; S.redo = []; S.sel = null; S.tool = null; S.dirty = false;
     S.planId = p.plans[0].id; PS.sel = null; PS.tool = 'select'; PS.placing = null; PS.view = {};
     saveNow(); renderGegevens(); EDS.refresh();
@@ -41,11 +45,11 @@
     const p = S.project;
     p.updated = Date.now(); if (p.demo && S.undo.length > 3) delete p.demo;
     S.undo.push(S.snap); if (S.undo.length > 120) S.undo.shift();
-    S.snap = JSON.stringify(p); S.redo = []; S.dirty = false;
+    S.snap = JSON.stringify(p); S.redo = []; S.dirty = false; fileDirty = true;
     saveSoon(); EDS.refresh();
   };
   const flush = () => { if (S.dirty) EDS.commit(); };
-  function touch() { S.dirty = true; saveSoon(); if (S.tab === 'eendraad') drawSchema(); else if (S.tab === 'situatie') EDS.plan.redraw(); renderTop(); }
+  function touch() { S.dirty = true; fileDirty = true; saveSoon(); if (S.tab === 'eendraad') drawSchema(); else if (S.tab === 'situatie') EDS.plan.redraw(); renderTop(); }
   function undo(dir) {
     flush();
     const from = dir < 0 ? S.undo : S.redo, to = dir < 0 ? S.redo : S.undo;
@@ -53,7 +57,7 @@
     to.push(S.snap); S.snap = from.pop(); S.project = JSON.parse(S.snap);
     if (S.sel && !S.project.nodes[S.sel]) S.sel = null;
     if (!S.project.plans.some((x) => x.id === S.planId)) S.planId = S.project.plans[0].id;
-    PS.sel = null; saveSoon(); renderGegevens(); EDS.refresh();
+    PS.sel = null; fileDirty = true; saveSoon(); renderGegevens(); EDS.refresh();
   }
 
   /* ---------- melding en vensters ---------- */
@@ -98,6 +102,74 @@
     return true;
   }
   const fileBase = () => (S.project.naam || 'project').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'project';
+
+  /* ---------- rechtstreeks in een bestand werken, bv. in een Google Drive-map (Chrome en Edge) ---------- */
+  const FS_OK = !!(window.showSaveFilePicker && window.showOpenFilePicker) && !dlCap;
+  const FTYPES = [{ description: 'Draadplan-project', accept: { 'application/json': ['.json'] } }];
+  function idb(mode, fn) {
+    return new Promise((res, rej) => {
+      let rq;
+      try { rq = indexedDB.open('draadplan', 1); } catch (e) { rej(e); return; }
+      rq.onupgradeneeded = () => rq.result.createObjectStore('handles');
+      rq.onerror = () => rej(rq.error);
+      rq.onsuccess = () => { try { const tx = rq.result.transaction('handles', mode), r = fn(tx.objectStore('handles')); tx.oncomplete = () => res(r.result); tx.onerror = () => rej(tx.error); } catch (e) { rej(e); } };
+    });
+  }
+  const handles = {
+    get: (id) => idb('readonly', (s) => s.get(id)).catch(() => null),
+    set: (id, h) => idb('readwrite', (s) => s.put(h, id)).catch(() => null),
+    del: (id) => idb('readwrite', (s) => s.delete(id)).catch(() => null),
+  };
+  async function saveToFile(as) {
+    flush();
+    try {
+      if (!fileHandle || as) {
+        fileHandle = await window.showSaveFilePicker({ suggestedName: fileBase() + '.draadplan.json', types: FTYPES });
+        handles.set(S.project.id, fileHandle);
+      } else if (fileHandle.queryPermission && (await fileHandle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await fileHandle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
+        EDS.toast('Geen toestemming om in het bestand te schrijven.'); return false;
+      }
+      const w = await fileHandle.createWritable();
+      await w.write(JSON.stringify(S.project)); await w.close();
+      fileDirty = false; saveNow(); renderTop();
+      EDS.toast('Opgeslagen in ' + fileHandle.name);
+      return true;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return false;
+      if (e && e.name === 'NotFoundError') { handles.del(S.project.id); fileHandle = null; renderTop(); EDS.toast('Het bestand is verplaatst of gewist. Klik nog eens op Opslaan en kies een plaats.'); return false; }
+      console.error(e); EDS.toast('Opslaan in het bestand is niet gelukt.');
+      return false;
+    }
+  }
+  async function openFile() {
+    if (!FS_OK) { $('file-import').click(); return; }
+    try {
+      const [h] = await window.showOpenFilePicker({ types: FTYPES });
+      loadProjectText(await (await h.getFile()).text(), h);
+    } catch (e) { if (!e || e.name !== 'AbortError') EDS.toast('Dit bestand kan niet geopend worden.'); }
+  }
+  /* Opent een projectbestand. Is de kopie in deze browser recenter dan het bestand, dan kiest de gebruiker. */
+  async function loadProjectText(text, handle) {
+    let p;
+    try {
+      p = JSON.parse(text);
+      if (!p || !p.nodes || !p.rootId || !p.nodes[p.rootId] || !Array.isArray(p.plans)) throw new Error('geen project');
+    } catch (e) { EDS.toast('Dit bestand is geen Draadplan-project.'); return; }
+    delete p.demo;
+    flush(); saveNow();
+    const local = store.get('p.' + p.id, null);
+    if (local && local.nodes && (local.updated || 0) > (p.updated || 0) + 1000) {
+      const v = await EDS.modal({
+        title: 'Welke versie wil je gebruiken?',
+        html: `<p>Van dit project staat in deze browser een <b>recentere versie</b> dan in het bestand.</p><p>In deze browser: ${esc(datum(local.updated))}<br>In het bestand: ${esc(datum(p.updated))}</p><p class="note">Kies je de browserversie, sla ze dan op: zo komt ze ook in het bestand.</p>`,
+        buttons: [{ label: 'Annuleren', v: '' }, { label: 'Versie uit het bestand', v: 'file' }, { label: 'Versie uit deze browser', v: 'local', cls: 'primary' }],
+      });
+      if (!v) return;
+      if (v === 'local') { setProject(local, handle); fileDirty = true; renderTop(); EDS.toast('Browserversie geopend. Vergeet niet op te slaan.'); return; }
+    }
+    setProject(p, handle);
+    EDS.toast('Project geopend' + (handle ? ' uit ' + handle.name : '') + '.');
+  }
 
   /* ---------- formulieren ---------- */
   function fieldHtml(f, val, extra) {
@@ -163,6 +235,13 @@
     document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === S.tab));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'view-' + S.tab));
     $('btn-undo').disabled = !S.undo.length && !S.dirty; $('btn-redo').disabled = !S.redo.length;
+    const sb = $('btn-save');
+    sb.hidden = !FS_OK;
+    if (FS_OK) {
+      sb.className = 'save-btn' + (!fileHandle ? ' nofile' : fileDirty ? ' dirty' : '');
+      $('save-lbl').textContent = !fileHandle ? 'Opslaan als bestand' : fileDirty ? 'Opslaan' : 'Opgeslagen';
+      sb.title = fileHandle ? `${fileDirty ? 'Niet-opgeslagen wijzigingen. ' : ''}Opslaan in ${fileHandle.name} (Ctrl+S)` : 'Kies een plaats voor het projectbestand, bijvoorbeeld je Google Drive-map (Ctrl+S)';
+    }
     checks = EDS.checkArei(S.project);
     const nf = checks.filter((c) => c.niveau === 'fout').length, nw = checks.filter((c) => c.niveau === 'let op').length;
     const b = $('btn-arei');
@@ -436,7 +515,7 @@
     EDS.modal({
       title: 'Projecten', wide: true,
       html: `<div id="pr-list">${list()}</div><p class="note">Projecten worden bewaard in deze browser op dit toestel. Bewaar belangrijke projecten ook als bestand: zo kan je ze terugzetten of op een andere computer openen.</p>`,
-      buttons: [{ label: 'Bestand openen…', v: 'import' }, { label: 'Dit project als bestand bewaren', v: 'export' }, { label: 'Voorbeeld laden', v: 'demo' }, { label: 'Nieuw project', v: 'new', cls: 'primary' }],
+      buttons: [{ label: 'Bestand openen…', v: 'import' }, { label: FS_OK ? 'Opslaan als…' : 'Dit project als bestand bewaren', v: 'export' }, { label: 'Voorbeeld laden', v: 'demo' }, { label: 'Nieuw project', v: 'new', cls: 'primary' }],
       onMount(el, close) {
         el.querySelector('#pr-list').addEventListener('click', async (e) => {
           const b = e.target.closest('[data-pr]');
@@ -458,21 +537,14 @@
     }).then(async (v) => {
       if (v === 'new') { const naam = await EDS.ask({ title: 'Nieuw project', label: 'Naam van het project (bv. klant + gemeente)', value: 'Nieuw project' }); if (naam != null) { setProject(newProject(naam.trim() || 'Nieuw project')); setTab('gegevens'); } }
       else if (v === 'demo') setProject(EDS.demoProject());
+      else if (v === 'export' && FS_OK) saveToFile(true);
       else if (v === 'export') { try { if (await saveFile(fileBase() + '.draadplan.json', JSON.stringify(S.project), 'application/json')) EDS.toast('Project bewaard als bestand.'); } catch (e) { EDS.toast(e.message); } }
-      else if (v === 'import') $('file-import').click();
+      else if (v === 'import') openFile();
     });
   }
   function importFile(file) {
     const rd = new FileReader();
-    rd.onload = () => {
-      try {
-        const p = JSON.parse(rd.result);
-        if (!p || !p.nodes || !p.rootId || !p.nodes[p.rootId] || !Array.isArray(p.plans)) throw new Error('geen project');
-        if (store.get('index', []).some((x) => x.id === p.id)) p.id = EDS.uid();
-        p.updated = Date.now(); delete p.demo;
-        setProject(p); EDS.toast('Project geopend.');
-      } catch (e) { EDS.toast('Dit bestand is geen Draadplan-project.'); }
-    };
+    rd.onload = () => loadProjectText(rd.result, null);
     rd.readAsText(file);
   }
 
@@ -502,6 +574,7 @@
     $('btn-undo').addEventListener('click', () => undo(-1));
     $('btn-redo').addEventListener('click', () => undo(1));
     $('btn-projects').addEventListener('click', projectsDialog);
+    $('btn-save').addEventListener('click', () => saveToFile(false));
     $('btn-arei').addEventListener('click', () => {
       EDS.modal({ title: 'AREI-controle', wide: true, html: `<div class="checks">${checksHtml(checks)}</div><p class="note">${DISCLAIMER}</p>`, onMount(el, close) { el.querySelector('.checks').addEventListener('click', (e) => { const b = e.target.closest('[data-goto]'); if (b) { e.stopPropagation(); close('x'); gotoCheck(b.dataset.goto); } }); } });
     });
@@ -569,6 +642,7 @@
       if (document.querySelector('.modal-back')) return;
       const tag = e.target.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+      if (mod && k === 's') { e.preventDefault(); if (FS_OK) saveToFile(false); else projectsDialog(); return; }
       if (mod && k === 'z' && !typing) { e.preventDefault(); undo(e.shiftKey ? 1 : -1); return; }
       if (mod && k === 'y' && !typing) { e.preventDefault(); undo(1); return; }
       if (e.key === 'Escape') { if (typing) { e.target.blur(); return; } if (S.tab === 'eendraad') { if (S.tool) setTool(null); else if (S.sel) selectNode(null); } else if (S.tab === 'situatie') EDS.plan.cancel(); return; }
@@ -577,7 +651,7 @@
       if (S.tab === 'situatie' && k === 'r') { EDS.plan.rotate(e.shiftKey ? -90 : 90); return; }
       if (S.tab === 'situatie' && e.key === 'Enter') EDS.plan.cancel();
     });
-    window.addEventListener('beforeunload', () => { if (S.dirty) { S.project.updated = Date.now(); } saveNow(); });
+    window.addEventListener('beforeunload', (e) => { if (S.dirty) { S.project.updated = Date.now(); } saveNow(); if (FS_OK && fileHandle && fileDirty) { e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
     // start
