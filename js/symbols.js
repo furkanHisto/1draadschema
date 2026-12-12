@@ -108,21 +108,22 @@
       },
       variant: (p) => ({ wand: 'Wandlamp', TL: 'TL-lamp', spot: 'Spot / inbouwlamp' }[p.type] || 'Lichtpunt'),
     },
-    wasmachine: { naam: 'Wasmachine', draw: () => box(C(21, 0, 8)) },
-    droogkast: { naam: 'Droogkast', draw: () => box(C(21, 0, 8), C(21, 0, 2.2, FILL)) },
-    vaatwasser: { naam: 'Vaatwasser', draw: () => box(L(8, -13, 34, 13), L(8, 13, 34, -13)) },
-    oven: { naam: 'Oven', draw: () => box(R(12.5, -8.5, 17, 17)) },
+    /* De toestellen volgen de gangbare symbolen op Belgische schema's (zoals in Trikker). */
     kookplaat: {
-      naam: 'Kookplaat / fornuis', profiel: 'kook',
-      draw: () => box(C(15, -6, 3), C(27, -6, 3), C(15, 6, 3), C(27, 6, 3)),
+      naam: 'Fornuis / kookplaat', profiel: 'kook',
+      draw: () => box(C(15, -6, 3.2, FILL), C(27, -6, 3.2, FILL), C(27, 6, 3.2, FILL)),
     },
+    oven: { naam: 'Oven', draw: () => box(L(8, -7, 34, -7), C(21, 5, 3.2, FILL)) },
     microgolf: {
       naam: 'Microgolfoven',
-      draw: () => box(P('M12,-4 Q15,-9 18,-4 Q21,1 24,-4 Q27,-9 30,-4'), P('M12,5 Q15,0 18,5 Q21,10 24,5 Q27,0 30,5')),
+      draw: () => box(...[-7.5, 0, 7.5].map((y) => P(`M13,${y} Q15,${y - 4.5} 17,${y} Q19,${y + 4.5} 21,${y} Q23,${y - 4.5} 25,${y} Q27,${y + 4.5} 29,${y}`, { w: 1 }))),
     },
-    koelkast: { naam: 'Koelkast', draw: () => box(...star(21, 0, 5)) },
+    koelkast: { naam: 'Koelkast', draw: () => box(...star(21, 0, 5.5)) },
+    vaatwasser: { naam: 'Vaatwasmachine', draw: () => box(L(8, -13, 34, 13, { w: 1 }), L(8, 13, 34, -13, { w: 1 }), C(21, 0, 8.5, { fill: '#fff' })) },
     diepvries: { naam: 'Diepvriezer', draw: () => box(...star(14, 0, 3.4), ...star(21, 0, 3.4), ...star(28, 0, 3.4)) },
-    dampkap: { naam: 'Dampkap', draw: () => box(E(16.5, 0, 4.5, 2.4), E(25.5, 0, 4.5, 2.4)) },
+    wasmachine: { naam: 'Wasmachine', draw: () => box(C(21, 0, 8.5), C(21, 0, 3.4, FILL)) },
+    droogkast: { naam: 'Droogkast', draw: () => box(C(16.5, -5, 4.2), C(25.5, -5, 4.2), C(21, 6, 3.2, FILL)) },
+    dampkap: { naam: 'Dampkap', draw: () => box(C(16.2, 0, 4.6), C(25.8, 0, 4.6)) },
     boiler: {
       naam: 'Boiler', w: 36, out: 33, center: 21,
       draw: () => [L(0, 0, 9, 0), C(21, 0, 12), L(10.1, -5, 31.9, -5, { w: 1 }), L(9, 0, 33, 0, { w: 1 }), L(10.1, 5, 31.9, 5, { w: 1 })],
@@ -134,14 +135,39 @@
     warmtepomp: { naam: 'Warmtepomp', draw: () => boxText('WP') },
     airco: { naam: 'Airco', draw: () => boxText('AC') },
     ventilator: {
-      naam: 'Ventilator', w: 36, out: 33, center: 21, wall: false, profiel: 'licht',
-      draw: () => [L(0, 0, 9, 0), C(21, 0, 12), E(15.5, 0, 5, 2.6), E(26.5, 0, 5, 2.6)],
+      naam: 'Ventilator', wall: false, profiel: 'licht',
+      draw: () => box(C(16.2, 0, 4.6), C(25.8, 0, 4.6)),
     },
     motor: {
       naam: 'Motor', w: 36, out: 33, center: 21,
       draw: () => [L(0, 0, 9, 0), C(21, 0, 12), T(21, 4.2, 'M', { anchor: 'middle', size: 12, bold: 1 })],
     },
-    laadpaal: { naam: 'Laadpaal (EV)', draw: () => boxText('EV') },
+    pomp: {
+      naam: 'Pomp', w: 36, out: 33, center: 21,
+      draw: () => [L(0, 0, 9, 0), C(21, 0, 12), P('M15.5,-9 L31.5,0 L15.5,9 Z', FILL)],
+    },
+    ventiel: {
+      naam: 'Ventiel (gemotoriseerd)', w: 36, out: 32, center: 21,
+      draw: () => [L(0, 0, 10, 0), P('M10,-6.5 L10,6.5 L32,-6.5 L32,6.5 Z'), L(21, 0, 21, -7), C(21, -12.5, 5.5), T(21, -9.9, 'M', { anchor: 'middle', size: 7, bold: 1 })],
+    },
+    laadpaal: {
+      naam: 'Laadpaal (EV)',
+      /* autootje met een stekker */
+      draw: () => box(
+        P('M12.5,5 L12.5,0.5 Q12.5,-2 14.5,-2.5 L16,-6.5 Q16.5,-8 18,-8 L24,-8 Q25.5,-8 26,-6.5 L27.5,-2.5 Q29.5,-2 29.5,0.5 L29.5,5 Z', { w: 1.1 }),
+        L(16.3,-2.5, 25.7,-2.5, { w: 0.9 }),
+        R(13.5, 5, 3, 2.6, FILL), R(25.5, 5, 3, 2.6, FILL),
+        C(15.4, 1.6, 1.1, FILL), C(26.6, 1.6, 1.1, FILL),
+        L(29.5, -10, 29.5, -8, { w: 0.9 }), L(31.5, -10, 31.5, -8, { w: 0.9 }), P('M28.5,-8 L32.5,-8 L32.5,-6.5 Q32.5,-5 30.5,-5 Q28.5,-5 28.5,-6.5 Z', FILL), P('M30.5,-5 L30.5,-3.5 Q30.5,-2.5 29.5,-2', { w: 0.9 })
+      ),
+    },
+    detector: {
+      naam: 'Detector (rook, CO, …)', wall: false, profiel: 'licht',
+      def: { tekst: '' },
+      fields: [{ k: 'tekst', l: 'Tekst in het kader (optioneel, max. 4)', t: 'text', max: 4 }],
+      draw: (p) => (p.tekst ? boxText(String(p.tekst).slice(0, 4)) : box()),
+      variant: (p) => 'Detector' + (p.tekst ? ' "' + String(p.tekst).slice(0, 4) + '"' : ''),
+    },
     omvormer: {
       naam: 'Omvormer (zonnepanelen)',
       draw: () => box(L(8, 13, 34, -13, { w: 1 }), T(14.5, -3, '=', { anchor: 'middle', size: 10, bold: 1 }), T(27.5, 9.5, '~', { anchor: 'middle', size: 11, bold: 1 })),
@@ -168,11 +194,11 @@
       draw: () => [L(0, 0, 10, 0), C(15, 0, 5), C(15, 0, 1.6, FILL)],
     },
     toestel: {
-      naam: 'Toestel (vrije tekst)',
-      def: { tekst: 'T' },
-      fields: [{ k: 'tekst', l: 'Tekst in het kader (max. 4)', t: 'text', max: 4 }],
-      draw: (p) => boxText(String(p.tekst || '?').slice(0, 4)),
-      variant: (p) => 'Toestel "' + String(p.tekst || '?').slice(0, 4) + '"',
+      naam: 'Overig toestel',
+      def: { tekst: '' },
+      fields: [{ k: 'tekst', l: 'Tekst in het kader (optioneel, max. 4)', t: 'text', max: 4 }],
+      draw: (p) => (p.tekst ? boxText(String(p.tekst).slice(0, 4)) : box()),
+      variant: (p) => (p.tekst ? 'Toestel "' + String(p.tekst).slice(0, 4) + '"' : 'Overig toestel'),
     },
   };
   Object.keys(LOADS).forEach((k) => {

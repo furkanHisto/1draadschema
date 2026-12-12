@@ -44,6 +44,7 @@ Regels:
 - Voedt een kring een bijbord, voeg dan "bijbord": { "naam": "...", "onderdelen": [ ... ] } toe aan die kring.
 - Mogelijke "soort" van een punt: ${soorten}.
 - Extra's bij een punt: "keer" = aantal identieke punten na elkaar (weglaten als 1); "ruimte" = kamer als die erbij staat; "notitie" = andere tekst bij het punt. Stopcontact: "aantal" = 1 tot 4 (meervoudig stopcontact, het cijfer bij het symbool), "halfwaterdicht": true bij spatwaterdicht (h). Schakelaar: "type" = "enkelpolig", "dubbelpolig", "dubbele aansteking", "wissel" of "kruis". Lichtpunt: "type" = "plafond", "wand", "TL" of "spot". Onbekend toestel: "soort": "toestel" met "tekst" (max. 3 letters) en de naam in "notitie".
+- Gangbare symbolen van toestellen (een vierkant kader met erin): drie zwarte bolletjes = kookplaat; streep bovenaan en één zwart bolletje = oven; golflijnen = microgolf; één ster = koelkast; drie sterren = diepvries; kruis met een cirkel in het midden = vaatwasser; cirkel met een zwart bolletje erin = wasmachine; twee cirkeltjes boven een zwart bolletje = droogkast; twee cirkeltjes naast elkaar = ventilator; leeg kader = toestel. Cirkel met M = motor; cirkel met een zwarte driehoek = pomp.
 - Verzin niets. Wat je niet kan lezen laat je weg of kies je de meest waarschijnlijke waarde, en je zet er een korte zin over in "onzeker". Laat geen enkele kring weg.`;
   }
 
