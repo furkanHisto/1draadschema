@@ -40,7 +40,7 @@ Regels:
 - "net": "1F+N 230 V", "3F+N 400 V" of "3F 230 V". "aansluitautomaat" en "In" zijn ampère (getal). "voedingskabel" is de kabel tussen teller en bord, als tekst.
 - "onderdelen" van een bord of van een differentieel staan in de volgorde van het schema. Mogelijke "soort": "differentieel" (met "mA", "In", "polen", "type" A, B, F of AC), "hoofdschakelaar" (met "In", "polen"), "automaat" (met "In", "polen", eventueel "curve" B, C of D), "zekering" (smeltveiligheid, met "In", "polen"), "diffautomaat" (differentieelautomaat, met "In", "polen", "mA", "type").
 - Een differentieel bevat in "onderdelen" alles wat erachter hangt: kringen en eventueel een volgend differentieel (bv. 30 mA achter 300 mA).
-- Een kring (automaat, zekering of diffautomaat) heeft: "letter" zoals op het schema (A, B, C …), "naam" als er een omschrijving bij staat, "kabel" met "type" (XVB, XGB, EXVB, EXAVB, VOB, VVB, VFVB, H07RN-F, SVV), "aders" (2x, 3G, 4G, 5G, 3x, 4x, 5x) en "sectie" in mm² (getal, bv. 1.5 of 2.5), en "punten": de aangesloten punten in volgorde.
+- Een kring (automaat, zekering of diffautomaat) heeft: "letter" zoals op het schema (A, B, C …), "naam" als er een omschrijving bij staat, "kabel" met "type" (XVB, XGB, EXVB, EXAVB, VOB, VVB, VFVB, H07RN-F, SVV), "aders" (2x, 3G, 4G, 5G, 3x, 4x, 5x), "sectie" in mm² (getal, bv. 1.5 of 2.5) en, als het erbij staat, "plaatsing" (inbouw, opbouw, in buis, in kabelgoot, ondergronds), en "punten": de aangesloten punten in volgorde.
 - Voedt een kring een bijbord, voeg dan "bijbord": { "naam": "...", "onderdelen": [ ... ] } toe aan die kring.
 - Mogelijke "soort" van een punt: ${soorten}.
 - Extra's bij een punt: "keer" = aantal identieke punten na elkaar (weglaten als 1); "ruimte" = kamer als die erbij staat; "notitie" = andere tekst bij het punt. Stopcontact: "aantal" = 1 tot 4 (meervoudig stopcontact, het cijfer bij het symbool), "halfwaterdicht": true bij spatwaterdicht (h). Schakelaar: "type" = "enkelpolig", "dubbelpolig", "dubbele aansteking", "wissel" of "kruis". Lichtpunt: "type" = "plafond", "wand", "TL" of "spot". Onbekend toestel: "soort": "toestel" met "tekst" (max. 3 letters) en de naam in "notitie".
@@ -321,13 +321,14 @@ Regels:
     const S = EDS.state, pl = EDS.plan.curPlan();
     if (photo) { const w = 1200; pl.bg = { src: photo.src, x: 0, y: 0, w, h: (w * photo.h) / photo.w, op: 0.45 }; EDS.planState.view[pl.id] = { z: 0.6, px: 60, py: 60, fresh: true }; }
     const r = applyPlan(S.project, pl, data);
+    if (pl.bg && (r.kamers || r.symbolen)) pl.bgLock = true;
     EDS.planState.sel = null;
     EDS.commit();
     return r;
   }
   function report(plan, r) {
     const head = plan
-      ? `<p><b>${r.kamers}</b> kamers en <b>${r.symbolen}</b> symbolen op het plan gezet${r.gekoppeld ? `, waarvan ${r.gekoppeld} gekoppeld aan het eendraadschema` : ''}.</p><p>De plaatsen zijn een ruwe aanzet. Zet de foto eerst op schaal (rechts: <i>Op schaal zetten</i>), versleep dan de muren en symbolen tot ze kloppen, en voeg deuren en ramen toe.</p>`
+      ? `<p><b>${r.kamers}</b> kamers en <b>${r.symbolen}</b> symbolen op het plan gezet${r.gekoppeld ? `, waarvan ${r.gekoppeld} gekoppeld aan het eendraadschema` : ''}.</p><p>De plaatsen zijn een ruwe aanzet. Zet het plan eerst op schaal (rechts: <i>Op schaal zetten</i>; de muren en symbolen schalen mee), versleep dan de muren en symbolen tot ze kloppen, en voeg deuren en ramen toe.</p>`
       : `<p>Herkend: <b>${r.kringen}</b> kringen met <b>${r.punten}</b> punten. Het staat als nieuw project klaar; de foto staat erboven (knop <i>Foto</i>).</p><p>Loop elke kring na tegen de foto: letter, automaat, kabel en aantal punten. Vul daarna bij <i>Gegevens</i> de klant in.</p>`;
     const list = r.onzeker.length ? `<h3>Na te kijken volgens Claude</h3><ul class="steps">${r.onzeker.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : '';
     EDS.modal({ title: 'Overgenomen uit de foto', html: head + list, buttons: [{ label: 'Nakijken', v: '', cls: 'primary' }] });

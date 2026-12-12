@@ -519,6 +519,13 @@
     if (pl.bg && real > 0 && dist > 1) {
       const f = real / dist, g = pl.bg;
       g.x = a.x + (g.x - a.x) * f; g.y = a.y + (g.y - a.y) * f; g.w *= f; g.h *= f;
+      if (pl.bgLock) {   // plan dat uit de foto is overgenomen: alles schaalt mee met de foto
+        const sx = (v) => Math.round((a.x + (v - a.x) * f) / 5) * 5, sy = (v) => Math.round((a.y + (v - a.y) * f) / 5) * 5;
+        pl.walls.forEach((w) => { w.x1 = sx(w.x1); w.y1 = sy(w.y1); w.x2 = sx(w.x2); w.y2 = sy(w.y2); });
+        [pl.items, pl.texts, pl.openings, pl.furn || []].forEach((arr) => arr.forEach((o) => { o.x = sx(o.x); o.y = sy(o.y); }));
+        pl.items.forEach((it) => { const Sy = EDS.planSymbol(it.kind, itemProps(it)); if (Sy.wall) { const sw = snapToWall(pl, it.x, it.y, 45); if (sw) { it.x = sw.x; it.y = sw.y; it.rot = sw.rot; } } });
+        PS.view[pl.id].fresh = true;
+      }
       EDS.commit();
     } else EDS.refresh();
   }
