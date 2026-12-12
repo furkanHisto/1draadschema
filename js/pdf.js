@@ -47,7 +47,7 @@
     const pages = [];
 
     // --- eendraadschema ---
-    const lay = EDS.layoutSchema(project);
+    const lay = EDS.layoutSchema(project, { print: true });
     let s = Math.min(1, aw / (lay.w * K));
     const need = lay.h * K * s;
     if (need > ah && need <= ah * 1.25) s *= ah / need; // net te groot: iets verkleinen zodat alles op één blad past

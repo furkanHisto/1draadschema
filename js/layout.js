@@ -54,8 +54,10 @@
   const DEV_W = EDS.DEV_W;
   EDS.ROW = ROW;
 
-  EDS.layoutSchema = function (project) {
-    if (project.vorm === 'staand') return layoutStaand(project);
+  /* opt.print: voor de PDF, zonder de grijze hulpteksten ("klik hier met ...") */
+  EDS.layoutSchema = function (project, opt) {
+    const print = !!(opt && opt.print);
+    if (project.vorm === 'staand') return layoutStaand(project, print);
     const N = project.nodes, info = EDS.computeLabels(project), lab = info.lab;
     const P = [], hits = [], rows = [], anchors = {}, slots = [];
     /* invoegplaatsen op de rail van een bord of differentieel: vooraan, tussen twee kringen en achteraan */
@@ -68,7 +70,7 @@
     let maxX = 0, maxY = 0;
     const ext = (x, y) => { if (x > maxX) maxX = x; if (y > maxY) maxY = y; };
     const line = (x1, y1, x2, y2, o) => { P.push(L(x1, y1, x2, y2, o)); ext(Math.max(x1, x2), Math.max(y1, y2)); };
-    const text = (x, y, s, o) => { if (s === '' || s == null) return; P.push(T(x, y, String(s), o)); ext(x + (o && o.anchor === 'middle' ? 0.5 : o && o.anchor === 'end' ? 0 : 1) * EDS.tw(s, (o && o.size) || 9.5, o && o.bold), y + 3); };
+    const text = (x, y, s, o) => { if (s === '' || s == null || (print && o && o.c === HINT)) return; P.push(T(x, y, String(s), o)); ext(x + (o && o.anchor === 'middle' ? 0.5 : o && o.anchor === 'end' ? 0 : 1) * EDS.tw(s, (o && o.size) || 9.5, o && o.bold), y + 3); };
     const sym = (prims, x, y) => P.push({ t: 'g', tx: x, ty: y, items: prims });
     const hit = (id, x, y, w, h, at) => { const hh = { id, x, y, w, h }; if (at != null) hits.splice(at, 0, hh); else hits.push(hh); ext(x + w, y + h); };
     const GREY = '#555', HINT = '#8a8f96';
@@ -246,15 +248,15 @@
   /* ---------- staande opmaak: bord onderaan, kringen omhoog, punten genummerd boven elkaar ---------- */
   const LVL = DEV_W + 12, CABV = 80, HALF = 21, STUB = 16, CABH = 84, LPAD = 28;
 
-  function layoutStaand(project) {
+  function layoutStaand(project, print) {
     const N = project.nodes, info = EDS.computeLabels(project), lab = info.lab;
     const P = [], hits = [], anchors = {}, slots = [], cols = [], queue = [];
     let maxX = 0, maxY = 0, minY = 0;
     const ext = (x, y) => { if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (y < minY) minY = y; };
     const line = (x1, y1, x2, y2, o) => { P.push(L(x1, y1, x2, y2, o)); ext(x1, y1); ext(x2, y2); };
-    const text = (x, y, s, o) => { if (s === '' || s == null) return; P.push(T(x, y, String(s), o)); ext(x + (o && o.anchor === 'middle' ? 0.5 : o && o.anchor === 'end' ? 0 : 1) * EDS.tw(s, (o && o.size) || 9.5, o && o.bold), y + 3); ext(x, y - 9); };
+    const text = (x, y, s, o) => { if (s === '' || s == null || (print && o && o.c === HINT)) return; P.push(T(x, y, String(s), o)); ext(x + (o && o.anchor === 'middle' ? 0.5 : o && o.anchor === 'end' ? 0 : 1) * EDS.tw(s, (o && o.size) || 9.5, o && o.bold), y + 3); ext(x, y - 9); };
     /* tekst die van onder naar boven loopt */
-    const vtext = (x, y, s, o) => { if (s === '' || s == null) return; const tw = EDS.tw(s, (o && o.size) || 9.5, o && o.bold); P.push(T(x, y, String(s), Object.assign({ rot: -90 }, o))); ext(x + 3, y + (o && o.anchor === 'middle' ? tw / 2 : 0)); ext(x, y - (o && o.anchor === 'middle' ? tw / 2 : tw)); };
+    const vtext = (x, y, s, o) => { if (s === '' || s == null || (print && o && o.c === HINT)) return; const tw = EDS.tw(s, (o && o.size) || 9.5, o && o.bold); P.push(T(x, y, String(s), Object.assign({ rot: -90 }, o))); ext(x + 3, y + (o && o.anchor === 'middle' ? tw / 2 : 0)); ext(x, y - (o && o.anchor === 'middle' ? tw / 2 : tw)); };
     const sym = (prims, x, y, rot) => P.push({ t: 'g', tx: x, ty: y, rot, items: prims });
     const hit = (id, x, y, w, h, at) => { const hh = { id, x, y, w, h }; if (at != null) hits.splice(at, 0, hh); else hits.push(hh); ext(x + w, y + h); ext(x, y); };
     const anchor = (id, x, y, fx, fy) => { anchors[id] = { id, x, y, fx, fy }; ext(x + 8, y); ext(x, y - 8); };
