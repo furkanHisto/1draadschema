@@ -328,10 +328,24 @@
     if (S.reveal) { S.reveal = false; const r = paper.querySelector('.hit.sel'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   }
   function renderBarEendraad() {
-    $('bar-eendraad').innerHTML = `<button class="chip" data-z="-">−</button><span style="min-width:44px;text-align:center;font-variant-numeric:tabular-nums">${Math.round(S.zoom * 100)}%</span><button class="chip" data-z="+">+</button><button class="chip" data-z="fit">Passend</button><span class="sep"></span>` +
+    $('bar-eendraad').innerHTML = `<button class="chip" data-z="-">−</button><span style="min-width:44px;text-align:center;font-variant-numeric:tabular-nums">${Math.round(S.zoom * 100)}%</span><button class="chip" data-z="+">+</button><button class="chip" data-z="fit">Passend</button><span class="sep"></span><button class="chip" data-z="scan" title="Een bestaand schema overnemen uit een foto of scan">Foto scannen…</button>${S.project.scan ? `<button class="chip${S.showScan ? ' on' : ''}" data-z="foto" title="De gescande foto tonen om te vergelijken">Foto</button>` : ''}<span class="sep"></span>` +
       (S.tool ? `<span class="armed">${(S.tool.ic || CLIP_IC).replace('<svg ', '<svg style="width:44px;height:24px" ')} ${esc(S.tool.naam.replace('-', ''))}</span><button class="chip" data-z="stop">Stoppen (Esc of rechtermuisknop)</button>` : `<span style="color:var(--muted)">${lay ? lay.info.kringen.length : 0} kringen · ${lay ? lay.info.kringen.reduce((s, k) => s + k.loads.length, 0) : 0} punten</span>`);
   }
   const CLIP_IC = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7,4 H5 V17 H15 V4 H13 M7,3 H13 V6 H7 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  /* de gescande foto boven het schema, om kring per kring te vergelijken */
+  function renderScanRef() {
+    const el = $('scan-ref'), sc = S.project.scan, on = !!(sc && S.showScan);
+    el.hidden = !on;
+    if (!on) { el.innerHTML = ''; return; }
+    if (el.dataset.src !== sc.src.slice(-40)) { el.dataset.src = sc.src.slice(-40); el.innerHTML = `<img alt="Gescande foto van het bestaande schema" src="${sc.src}"><div class="scan-tools"><button class="chip" data-sr="zoom">Groter / kleiner</button><button class="chip" data-sr="del">Foto wissen</button></div>`; }
+  }
+  EDS.openScanned = function (p) {
+    const il = store.get('installateur', null);
+    if (il) p.installateur = Object.assign(p.installateur, il);
+    flush(); saveNow();
+    S.showScan = true;
+    setProject(p); setTab('eendraad');
+  };
   function nodeTitle(n) {
     const lab = lay.info.lab[n.id], c = EDS.cls(n.kind);
     if (c === 'load') return [`${lab} · ${EDS.loadName(n.kind, n.props)}`, 'Verbruiker in kring ' + lab.replace(/\d+$/, '')];
@@ -488,7 +502,7 @@
   function renderBarSituatie() {
     const p = S.project, pl = EDS.plan.curPlan();
     $('bar-situatie').innerHTML = p.plans.map((x) => `<button class="chip${x.id === pl.id ? ' on' : ''}" data-plan="${x.id}">${esc(x.naam)}</button>`).join('') +
-      `<button class="chip" data-pa="add" title="Verdieping toevoegen">+ Verdieping</button><span class="sep"></span><button class="chip" data-pa="zo">−</button><button class="chip" data-pa="zi">+</button><button class="chip" data-pa="fit">Passend</button><span class="sep"></span><button class="chip${pl.maten !== false ? ' on' : ''}" data-pa="maten" title="Lengte bij elke muur tonen, ook in de PDF">Maten</button><button class="chip" data-pa="bg">${pl.bg ? 'Andere achtergrond…' : 'Grondplan-afbeelding laden…'}</button>`;
+      `<button class="chip" data-pa="add" title="Verdieping toevoegen">+ Verdieping</button><span class="sep"></span><button class="chip" data-pa="zo">−</button><button class="chip" data-pa="zi">+</button><button class="chip" data-pa="fit">Passend</button><span class="sep"></span><button class="chip" data-pa="scan" title="Kamers en symbolen overnemen uit een foto van een bestaand plan">Foto scannen…</button><button class="chip${pl.maten !== false ? ' on' : ''}" data-pa="maten" title="Lengte bij elke muur tonen, ook in de PDF">Maten</button><button class="chip" data-pa="bg">${pl.bg ? 'Andere achtergrond…' : 'Grondplan-afbeelding laden…'}</button>`;
   }
   function renderPlanInspector() {
     const el = $('insp-situatie'), p = S.project, pl = EDS.plan.curPlan(), sg = EDS.planSelObj();
@@ -638,7 +652,7 @@
     EDS.modal({
       title: 'Projecten', wide: true,
       html: `<div id="pr-list">${list()}</div><p class="note">Projecten worden bewaard in deze browser op dit toestel. Bewaar belangrijke projecten ook als bestand: zo kan je ze terugzetten of op een andere computer openen.</p>`,
-      buttons: [{ label: 'Bestand openen…', v: 'import' }, { label: FS_OK ? 'Opslaan als…' : 'Dit project als bestand bewaren', v: 'export' }, { label: 'Voorbeeld laden', v: 'demo' }, { label: 'Nieuw project', v: 'new', cls: 'primary' }],
+      buttons: [{ label: 'Schema uit foto…', v: 'scan' }, { label: 'Bestand openen…', v: 'import' }, { label: FS_OK ? 'Opslaan als…' : 'Dit project als bestand bewaren', v: 'export' }, { label: 'Voorbeeld laden', v: 'demo' }, { label: 'Nieuw project', v: 'new', cls: 'primary' }],
       onMount(el, close) {
         el.querySelector('#pr-list').addEventListener('click', async (e) => {
           const b = e.target.closest('[data-pr]');
@@ -663,6 +677,7 @@
       else if (v === 'export' && FS_OK) saveToFile(true);
       else if (v === 'export') { try { if (await saveFile(fileBase() + '.draadplan.json', JSON.stringify(S.project), 'application/json')) EDS.toast('Project bewaard als bestand.'); } catch (e) { EDS.toast(e.message); } }
       else if (v === 'import') openFile();
+      else if (v === 'scan') EDS.scanDialog('eendraad');
     });
   }
   function importFile(file) {
@@ -682,7 +697,7 @@
   }
   EDS.refresh = function () {
     renderTop();
-    if (S.tab === 'eendraad') { syncPalette(); drawSchema(); renderBarEendraad(); renderInspector(); defaultHint(); }
+    if (S.tab === 'eendraad') { syncPalette(); drawSchema(); renderBarEendraad(); renderInspector(); defaultHint(); renderScanRef(); }
     else if (S.tab === 'situatie') { renderPlanPalette(); renderBarSituatie(); EDS.plan.redraw(); renderPlanInspector(); $('hint-situatie').textContent = EDS.plan.hint(); }
     else if (S.tab === 'pdf') renderPdf();
   };
@@ -723,9 +738,17 @@
       const b = e.target.closest('[data-z]'); if (!b) return;
       const z = b.dataset.z;
       if (z === 'stop') { setTool(null); return; }
+      if (z === 'scan') { flush(); EDS.scanDialog('eendraad'); return; }
+      if (z === 'foto') { S.showScan = !S.showScan; EDS.refresh(); return; }
       if (z === 'fit') S.zoom = Math.max(0.4, Math.min(1.6, ($('schema-scroll').clientWidth - 40) / lay.w));
       else S.zoom = Math.max(0.4, Math.min(2.5, Math.round((S.zoom + (z === '+' ? 0.1 : -0.1)) * 10) / 10));
       drawSchema(); renderBarEendraad();
+    });
+    $('scan-ref').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-sr]');
+      if (!b) return;
+      if (b.dataset.sr === 'zoom') $('scan-ref').classList.toggle('big');
+      else if (await EDS.confirm('Foto wissen', 'De gescande foto uit dit project verwijderen? Het schema zelf blijft staan.', 'Wissen')) { delete S.project.scan; S.showScan = false; EDS.commit(); }
     });
     const insp = $('insp-eendraad');
     bindForm(insp, (k, v, el) => {
@@ -767,6 +790,7 @@
       const k = a.dataset.pa;
       if (k === 'zi') EDS.plan.zoom(1.25); else if (k === 'zo') EDS.plan.zoom(0.8); else if (k === 'fit') EDS.plan.fit();
       else if (k === 'bg') $('file-bg').click();
+      else if (k === 'scan') { flush(); EDS.scanDialog('plan'); }
       else if (k === 'maten') { const pl = EDS.plan.curPlan(); pl.maten = pl.maten === false; EDS.commit(); }
       else if (k === 'add') { const naam = await EDS.ask({ title: 'Verdieping toevoegen', label: 'Naam', value: 'Verdieping ' + S.project.plans.length }); if (naam != null) { const pl = EDS.newPlan(naam.trim() || 'Verdieping'); S.project.plans.push(pl); S.planId = pl.id; PS.sel = null; EDS.commit(); } }
     });

@@ -195,6 +195,7 @@
     return o ? { o, arr } : null;
   }
   EDS.planSelObj = selGeo;
+  EDS.planSnap = snapToWall;
 
   function drawOverlay(preview) {
     const pl = curPlan(), v = view(), px = 1 / v.z, parts = [];

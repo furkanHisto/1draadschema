@@ -4,6 +4,7 @@ Tekenprogramma voor Belgische elektriciens: eendraadschema en situatieschema vol
 
 - **Eendraadschema:** kies links een symbool en klik op het schema; het koppelt zichzelf op de juiste plaats.
 - **Situatieschema:** teken muren, deuren en ramen of laad een grondplan als achtergrond, en plaats de elementen uit het eendraadschema.
+- **Bestaand schema overnemen:** maak een foto of scan van een bestaand schema; Claude (AI) zet het om naar een bewerkbaar schema. Automatisch wanneer Draadplan als artifact in Claude geopend is, anders via kopiëren en plakken met een Claude-chat. Het resultaat moet altijd nagekeken worden.
 - **PDF:** beide schema's, legende en kringenlijst, met de gegevens van klant en installateur op elk blad.
 - **AREI-controle:** kijkt een aantal veelvoorkomende regels voor huishoudelijke installaties na. Het is een hulpmiddel en vervangt de keuring niet.
 
@@ -21,6 +22,7 @@ Projecten worden bewaard in de browser van het toestel. Bewaar ze ook als bestan
 | `js/model.js` | project, automatisch koppelen, nummering, AREI-controle |
 | `js/layout.js` | opmaak van het eendraadschema |
 | `js/plan.js` | situatieschema |
+| `js/scan.js` | bestaand schema overnemen uit een foto |
 | `js/pdf.js` | bladen en PDF |
 | `js/demo.js` | voorbeeldproject |
 | `js/app.js` | bediening en opslag |
