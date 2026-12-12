@@ -64,7 +64,25 @@
       cuts.push([ys, cut]); ys = cut;
       if (cuts.length > 60) break;
     }
-    cuts.forEach(([a, b], i) => {
+    if (lay.staand) {
+      /* staande vorm: op de hoogte passend maken en in de breedte over bladen verdelen, op de grens tussen twee kringen */
+      let s2 = Math.min(1, ah / (lay.h * K));
+      if (lay.w * K * s2 > aw && lay.w * K * s2 <= aw * 1.2) s2 *= aw / (lay.w * K * s2);
+      const k2 = K * s2, per = aw / k2 + 0.5, xc = [];
+      let xs = 0;
+      while (true) {
+        const lim = xs + per;
+        if (lay.w <= lim) { xc.push([xs, lay.w + 1]); break; }
+        let cut = null;
+        for (const c of lay.cols) if (c > xs + 1 && c <= lim) cut = c;
+        if (cut == null) cut = lim;
+        xc.push([xs, cut]); xs = cut;
+        if (xc.length > 60) break;
+      }
+      xc.forEach(([a, b], i) => {
+        pages.push({ kind: 'eendraad', titel: 'Eendraadschema', sub: xc.length > 1 ? `Deel ${i + 1} van ${xc.length}` : '', extra: '', body: [{ t: 'g', tx: ax - a * k2 + (i ? 4 : 0), ty: ay + Math.max(0, ah - lay.h * k2), sc: k2, swd: 1.3, items: EDS.sliceCols(lay.prims, a, b) }] });
+      });
+    } else cuts.forEach(([a, b], i) => {
       pages.push({ kind: 'eendraad', titel: 'Eendraadschema', sub: cuts.length > 1 ? `Deel ${i + 1} van ${cuts.length}` : '', extra: '', body: [{ t: 'g', tx: ax, ty: ay - a * k, sc: k, swd: 1.3, items: EDS.sliceRows(lay.prims, a, b) }] });
     });
 

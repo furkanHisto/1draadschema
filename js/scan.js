@@ -105,7 +105,7 @@ Regels:
     return out;
   }
   const SOORT = { hoofdschakelaar: 'scheider', scheider: 'scheider', lastscheider: 'scheider', differentieel: 'differentieel', verliesstroomschakelaar: 'differentieel', automaat: 'automaat', zekering: 'zekering', smeltveiligheid: 'zekering', diffautomaat: 'diffautomaat', differentieelautomaat: 'diffautomaat' };
-  const LOAD_ALIAS = { lamp: 'lichtpunt', licht: 'lichtpunt', verlichting: 'lichtpunt', contactdoos: 'stopcontact', wcd: 'stopcontact', fornuis: 'kookplaat', vaatwas: 'vaatwasser', droger: 'droogkast', wasdroger: 'droogkast', frigo: 'koelkast', diepvriezer: 'diepvries', microgolfoven: 'microgolf', deurbel: 'bel', trafo: 'transformator', beltransformator: 'transformator', zonnepanelen: 'omvormer', laadpunt: 'laadpaal', cv: 'verwarming', verdeeldoos: 'aftakdoos' };
+  const LOAD_ALIAS = { lamp: 'lichtpunt', licht: 'lichtpunt', verlichting: 'lichtpunt', contactdoos: 'stopcontact', wcd: 'stopcontact', fornuis: 'kookplaat', vaatwas: 'vaatwasser', droger: 'droogkast', wasdroger: 'droogkast', frigo: 'koelkast', diepvriezer: 'diepvries', microgolfoven: 'microgolf', deurbel: 'bel', trafo: 'transformator', beltransformator: 'transformator', zonnepanelen: 'omvormer', laadpunt: 'laadpaal', cv: 'verwarming', verdeeldoos: 'aftakdoos', impulsschakelaar: 'teleruptor', impulsrelais: 'teleruptor', datacontactdoos: 'data', trappenhuisautomaat: 'minuterie' };
 
   /* JSON van de herkenning -> nieuw project. Geeft { project, kringen, punten, onzeker } */
   function toProject(data, naam) {

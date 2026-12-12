@@ -240,3 +240,5 @@ button.chk:hover { border-color: var(--accent); border-left-color: var(--accent)
   .proj-btn small, .arei-btn .lbl, .hide-s { display: none; }
   .pdf-wrap { grid-template-columns: 1fr; } .pdf-side { position: static; }
 }
+
+.canvas-scroll.panning, .canvas-scroll.panning * { cursor: grabbing !important; }

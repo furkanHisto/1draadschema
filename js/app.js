@@ -251,8 +251,12 @@
       ld('stopcontact'), ld('stopcontact', { aantal: 2 }, 'Dubbel stopcontact'), ld('stopcontact', { halfwaterdicht: true }, 'Stopcontact spatwaterdicht'),
       ld('schakelaar', { type: 'enkelpolig' }, 'Schakelaar enkelpolig'), ld('schakelaar', { type: 'dubbelpolig' }, 'Schakelaar dubbelpolig'), ld('schakelaar', { type: 'dubbele aansteking' }, 'Dubbele aansteking'),
       ld('schakelaar', { type: 'wissel' }, 'Wissel-schakelaar'), ld('schakelaar', { type: 'kruis' }, 'Kruis-schakelaar'), ld('drukknop'), ld('dimmer'), ld('bewegingsmelder'),
+      ld('stopcontact', { aantal: 3 }, '3 stopcontacten'), ld('stopcontact', { aarding: false }, 'Stopcontact zonder aarding'), ld('data'),
+      ld('schakelaar', { type: 'rolluik' }, 'Rolluik-schakelaar'), ld('schakelaar', { type: 'met verklikkerlamp' }, 'Schakelaar met verklikker'),
+      ld('teleruptor', null, 'Impuls-schakelaar'), ld('tijdschakelaar'), ld('minuterie', null, 'Minuterie'),
     ] },
-    { g: 'Verlichting', items: [ld('lichtpunt'), ld('lichtpunt', { type: 'wand' }, 'Wandlamp'), ld('lichtpunt', { type: 'TL' }, 'TL-lamp'), ld('lichtpunt', { type: 'spot' }, 'Spot')] },
+    { g: 'Verlichting', items: [ld('lichtpunt'), ld('lichtpunt', { type: 'wand' }, 'Wandlamp'), ld('lichtpunt', { type: 'TL' }, 'TL-verlichting'), ld('lichtpunt', { type: 'spot' }, 'Spot'),
+      ld('lichtpunt', { type: 'LED' }, 'LED'), ld('lichtpunt', { type: 'noodverlichting centraal' }, 'Nood-verlichting centraal'), ld('lichtpunt', { type: 'noodverlichting decentraal' }, 'Nood-verlichting decentraal')] },
     { g: 'Toestellen', items: Object.keys(EDS.LOADS).filter((k) => EDS.LOADS[k].groep === 'Toestellen').map((k) => ld(k)) },
   ];
   const FLAT = [].concat(...TOOLS.map((g) => g.items));
@@ -304,9 +308,16 @@
   function setHint(msg, cls) { const h = $('hint-eendraad'); h.className = 'hint' + (cls ? ' ' + cls : ''); h.innerHTML = msg; }
   function defaultHint() {
     if (S.tool) setHint(`<b>${esc(S.tool.naam.replace('-', ''))}</b>: klik op een blauw bolletje, of ${TOOLHINT[EDS.cls(S.tool.kind)]}. <kbd>Rechtermuisknop</kbd> of <kbd>Esc</kbd> = stoppen.`);
-    else setHint('Kies links een symbool en klik op een blauw bolletje. Klik een element aan om het aan te passen, dubbelklik = hele kring. <kbd>Rechtermuisknop</kbd> = menu, <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> = kopiëren en plakken.');
+    else setHint('Kies links een symbool en klik op een blauw bolletje. Klik een element aan om het aan te passen, dubbelklik = hele kring. Slepen = schuiven, muiswiel = zoomen. <kbd>Rechtermuisknop</kbd> = menu, <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> = kopiëren en plakken.');
   }
   let lay = null;
+  /* zoom zo dat het schema in beeld past: liggend op de breedte, staand ook op de hoogte */
+  function fitSchema() {
+    const sc = $('schema-scroll'), l = EDS.layoutSchema(S.project);
+    let z = (sc.clientWidth - 40) / l.w;
+    if (l.staand) z = Math.min(z, (sc.clientHeight - 40) / l.h);
+    S.zoom = Math.max(0.3, Math.min(1.6, z));
+  }
   function drawSchema() {
     lay = EDS.layoutSchema(S.project);
     const z = S.zoom, paper = $('schema-paper');
@@ -331,7 +342,7 @@
     if (S.reveal) { S.reveal = false; const r = paper.querySelector('.hit.sel'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   }
   function renderBarEendraad() {
-    $('bar-eendraad').innerHTML = `<button class="chip" data-z="-">−</button><span style="min-width:44px;text-align:center;font-variant-numeric:tabular-nums">${Math.round(S.zoom * 100)}%</span><button class="chip" data-z="+">+</button><button class="chip" data-z="fit">Passend</button><span class="sep"></span><button class="chip" data-z="scan" title="Een bestaand schema overnemen uit een foto of scan">Foto scannen…</button>${S.project.scan ? `<button class="chip${S.showScan ? ' on' : ''}" data-z="foto" title="De gescande foto tonen om te vergelijken">Foto</button>` : ''}<span class="sep"></span>` +
+    $('bar-eendraad').innerHTML = `<button class="chip" data-z="-">−</button><span style="min-width:44px;text-align:center;font-variant-numeric:tabular-nums">${Math.round(S.zoom * 100)}%</span><button class="chip" data-z="+">+</button><button class="chip" data-z="fit">Passend</button><span class="sep"></span><button class="chip${S.project.vorm === 'staand' ? '' : ' on'}" data-z="liggend" title="Kringen onder elkaar, van links naar rechts">Liggend</button><button class="chip${S.project.vorm === 'staand' ? ' on' : ''}" data-z="staand" title="Bord onderaan, kringen naast elkaar naar boven, punten genummerd per kring">Staand</button><span class="sep"></span><button class="chip" data-z="scan" title="Een bestaand schema overnemen uit een foto of scan">Foto scannen…</button>${S.project.scan ? `<button class="chip${S.showScan ? ' on' : ''}" data-z="foto" title="De gescande foto tonen om te vergelijken">Foto</button>` : ''}<span class="sep"></span>` +
       (S.tool ? `<span class="armed">${(S.tool.ic || CLIP_IC).replace('<svg ', '<svg style="width:44px;height:24px" ')} ${esc(S.tool.naam.replace('-', ''))}</span><button class="chip" data-z="stop">Stoppen (Esc of rechtermuisknop)</button>` : `<span style="color:var(--muted)">${lay ? lay.info.kringen.length : 0} kringen · ${lay ? lay.info.kringen.reduce((s, k) => s + k.loads.length, 0) : 0} punten</span>`);
   }
   const CLIP_IC = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7,4 H5 V17 H15 V4 H13 M7,3 H13 V6 H7 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
@@ -647,6 +658,7 @@
   const datum = (t) => { try { return new Date(t).toLocaleString('nl-BE', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return ''; } };
   function newProject(naam) {
     const p = EDS.newProject(naam), il = store.get('installateur', null);
+    try { if (localStorage.getItem('draadplan.vorm') === 'staand') p.vorm = 'staand'; } catch (err) { /* geen opslag */ }
     if (il) p.installateur = Object.assign(p.installateur, il);
     return p;
   }
@@ -724,7 +736,7 @@
     // eendraad
     $('pal-eendraad').addEventListener('click', (e) => { const b = e.target.closest('.tool'); if (!b) return; const t = FLAT[+b.dataset.tool] || null; setTool(t && t === S.tool ? null : t); });
     const paper = $('schema-paper');
-    paper.addEventListener('pointermove', (e) => { if (S.tool) schemaPointer(e, false); });
+    paper.addEventListener('pointermove', (e) => { if (S.tool && !(pan && pan.moved)) schemaPointer(e, false); });
     paper.addEventListener('pointerleave', () => { paper.querySelectorAll('.ok,.bad').forEach((x) => x.classList.remove('ok', 'bad')); if (S.tool) defaultHint(); });
     $('schema-scroll').addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -736,16 +748,54 @@
     document.addEventListener('pointerdown', (e) => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
     window.addEventListener('blur', closeCtx);
     window.addEventListener('resize', closeCtx);
-    paper.addEventListener('pointerdown', (e) => { if (e.button === 0) schemaPointer(e, true); });
-    $('schema-scroll').addEventListener('pointerdown', (e) => { if (e.target === e.currentTarget && !S.tool && S.sel) selectNode(null); });
+    /* linkermuisknop: slepen = schema verschuiven, klikken = kiezen of plaatsen (bij het loslaten); muiswiel = zoomen */
+    const sc = $('schema-scroll');
+    let pan = null;
+    sc.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target === sc && (e.offsetX >= sc.clientWidth || e.offsetY >= sc.clientHeight)) return;   // schuifbalk
+      pan = { x: e.clientX, y: e.clientY, sl: sc.scrollLeft, st: sc.scrollTop, target: e.target, moved: false, id: e.pointerId };
+    });
+    sc.addEventListener('pointermove', (e) => {
+      if (!pan) return;
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      if (!pan.moved && Math.hypot(dx, dy) < 5) return;
+      if (!pan.moved) { pan.moved = true; sc.classList.add('panning'); try { sc.setPointerCapture(pan.id); } catch (err) { /* niet nodig */ } }
+      sc.scrollLeft = pan.sl - dx; sc.scrollTop = pan.st - dy;
+    });
+    const endPan = (cancel) => {
+      if (!pan) return;
+      const q = pan; pan = null; sc.classList.remove('panning');
+      if (q.moved || cancel) return;
+      if (paper.contains(q.target)) schemaPointer({ target: q.target }, true);
+      else if (q.target === sc && !S.tool && S.sel) selectNode(null);
+    };
+    sc.addEventListener('pointerup', () => endPan(false));
+    sc.addEventListener('pointercancel', () => endPan(true));
+    sc.addEventListener('dragstart', (e) => e.preventDefault());
+    sc.addEventListener('wheel', (e) => {
+      if (!lay) return;
+      e.preventDefault();
+      const z0 = S.zoom, z1 = Math.max(0.3, Math.min(3, z0 * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      if (z1 === z0) return;
+      const r = paper.querySelector('svg').getBoundingClientRect(), px = (e.clientX - r.left) / z0, py = (e.clientY - r.top) / z0;
+      S.zoom = z1; drawSchema(); renderBarEendraad();
+      const r2 = paper.querySelector('svg').getBoundingClientRect();
+      sc.scrollLeft += r2.left + px * z1 - e.clientX; sc.scrollTop += r2.top + py * z1 - e.clientY;
+    }, { passive: false });
     $('bar-eendraad').addEventListener('click', (e) => {
       const b = e.target.closest('[data-z]'); if (!b) return;
       const z = b.dataset.z;
       if (z === 'stop') { setTool(null); return; }
       if (z === 'scan') { flush(); EDS.scanDialog('eendraad'); return; }
       if (z === 'foto') { S.showScan = !S.showScan; EDS.refresh(); return; }
-      if (z === 'fit') S.zoom = Math.max(0.4, Math.min(1.6, ($('schema-scroll').clientWidth - 40) / lay.w));
-      else S.zoom = Math.max(0.4, Math.min(2.5, Math.round((S.zoom + (z === '+' ? 0.1 : -0.1)) * 10) / 10));
+      if (z === 'liggend' || z === 'staand') {
+        if ((S.project.vorm === 'staand') === (z === 'staand')) return;
+        S.project.vorm = z; try { localStorage.setItem('draadplan.vorm', z); } catch (err) { /* geen opslag */ }
+        EDS.commit(); fitSchema(); drawSchema(); renderBarEendraad(); return;
+      }
+      if (z === 'fit') fitSchema();
+      else S.zoom = Math.max(0.3, Math.min(3, Math.round((S.zoom + (z === '+' ? 0.1 : -0.1)) * 10) / 10));
       drawSchema(); renderBarEendraad();
     });
     $('scan-ref').addEventListener('click', async (e) => {

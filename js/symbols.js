@@ -29,6 +29,8 @@
   function schakelaar(p) {
     const a = [L(0, 0, 10, 0), C(14, 0, 4)];
     switch (p.type) {
+      case 'rolluik': a.push(...blade(60, 1, 1), P('M30,-11.5 L33,-16.5 L36,-11.5 Z', FILL), P('M30,-9 L33,-4 L36,-9 Z', FILL)); break;
+      case 'met verklikkerlamp': a.push(...blade(60, 1, 1), L(11.6, -2.4, 16.4, 2.4, { w: 0.9 }), L(11.6, 2.4, 16.4, -2.4, { w: 0.9 })); break;
       case 'dubbelpolig': a.push(...blade(60, 2, 1)); break;
       case 'dubbele aansteking': a.push(...blade(60, 1, 1), ...blade(120, 1, -1)); break;
       case 'wissel': a.push(...blade(60, 1, 1), ...blade(240, 1, 1)); break;
@@ -46,6 +48,8 @@
     return L(r2(cx - dx), r2(cy - dy), r2(cx + dx), r2(cy + dy), { w: 1 });
   });
 
+  const SOCK = 14;   // afstand tussen de stopcontacten van een meervoudig stopcontact
+  const wide = (...inner) => [L(0, 0, 8, 0), R(8, -9, 30, 18), ...inner];
   /* Verbruikers. w = breedte, out = x waar de lijn verder loopt,
      center = x van het midden (voor het situatieschema), wall = plakt tegen een muur. */
   const LOADS = {
@@ -58,30 +62,52 @@
         { k: 'kinderveilig', l: 'Kinderveiligheid', t: 'check' },
         { k: 'halfwaterdicht', l: 'Spatwaterdicht (IP44)', t: 'check' },
       ],
+      /* meervoudig: de stopcontacten staan naast elkaar op dezelfde lijn */
+      dims(p) { const e = (Math.max(1, Math.min(4, +p.aantal || 1)) - 1) * SOCK; return e ? { w: 30 + e, out: 24 + e, center: 17 + e / 2 } : null; },
       draw(p) {
-        const a = [L(0, 0, 10, 0), P('M24,-14 A14,14 0 0 0 24,14')];
-        if (p.aarding !== false) a.push(L(10, -14, 10, 14));
-        if (p.kinderveilig !== false) a.push(L(24, -19, 24, -14), L(24, 14, 24, 19));
-        if (p.aantal > 1) a.push(T(18.5, 3.6, String(p.aantal), { anchor: 'middle', size: 10, bold: 1 }));
-        if (p.halfwaterdicht) a.push(T(29, -9, 'h', { size: 8.5 }));
+        const n = Math.max(1, Math.min(4, +p.aantal || 1)), a = [L(0, 0, 10 + (n - 1) * SOCK, 0)];
+        for (let i = 0; i < n; i++) {
+          const d = i * SOCK;
+          a.push(P(`M${24 + d},-14 A14,14 0 0 0 ${24 + d},14`));
+          if (p.aarding !== false) a.push(L(10 + d, -14, 10 + d, 14));
+          if (p.kinderveilig !== false) a.push(L(24 + d, -19, 24 + d, -14), L(24 + d, 14, 24 + d, 19));
+        }
+        if (p.halfwaterdicht) a.push(T(29 + (n - 1) * SOCK, -9, 'h', { size: 8.5 }));
         return a;
       },
-      variant: (p) => (p.aantal > 1 ? 'Meervoudig stopcontact' : 'Stopcontact') + (p.halfwaterdicht ? ' (spatwaterdicht)' : ''),
+      variant: (p) => (p.aantal > 1 ? `${p.aantal} stopcontacten` : 'Stopcontact') + (p.aarding === false ? ' zonder aarding' : '') + (p.halfwaterdicht ? ' (spatwaterdicht)' : ''),
+    },
+    data: {
+      naam: 'Datacontactdoos', groep: 'Stopcontacten en schakelaars', w: 24, out: 20, center: 14, wall: true, profiel: 'licht',
+      draw: () => [L(0, 0, 10, 0), P('M20,-11 L10,-11 L10,11 L20,11')],
     },
     schakelaar: {
       naam: 'Schakelaar', groep: 'Stopcontacten en schakelaars', w: 32, out: 18, center: 14, wall: true, profiel: 'licht',
       def: { type: 'enkelpolig' },
-      fields: [{ k: 'type', l: 'Type', t: 'select', o: ['enkelpolig', 'dubbelpolig', 'dubbele aansteking', 'wissel', 'kruis'] }],
+      fields: [{ k: 'type', l: 'Type', t: 'select', o: ['enkelpolig', 'dubbelpolig', 'dubbele aansteking', 'wissel', 'kruis', 'rolluik', 'met verklikkerlamp'] }],
+      dims(p) { return p.type === 'rolluik' ? { w: 38, out: 18, center: 14 } : null; },
       draw: schakelaar,
       variant: (p) => 'Schakelaar ' + (p.type || 'enkelpolig'),
     },
     drukknop: {
       naam: 'Drukknop', groep: 'Stopcontacten en schakelaars', w: 22, out: 20, center: 14, wall: true, profiel: 'licht',
-      draw: () => [L(0, 0, 8, 0), C(14, 0, 6), C(14, 0, 2, FILL)],
+      draw: () => [L(0, 0, 7, 0), C(14, 0, 7), C(14, 0, 3)],
     },
     dimmer: {
-      naam: 'Dimmer', groep: 'Stopcontacten en schakelaars', w: 32, out: 18, center: 14, wall: true, profiel: 'licht',
-      draw: () => [...schakelaar({}), P('M20,11 L31,11 L31,4 Z', FILL)],
+      naam: 'Dimmer', groep: 'Stopcontacten en schakelaars', w: 36, out: 18, center: 14, wall: true, profiel: 'licht',
+      draw: () => [...schakelaar({}), P('M25,-6 L34,-6 L34,-12 Z', { w: 1 })],
+    },
+    teleruptor: {
+      naam: 'Impulsschakelaar (teleruptor)', groep: 'Stopcontacten en schakelaars', w: 40, out: 38, center: 23, wall: false, profiel: 'licht',
+      draw: () => wide(P('M14,4.5 L21,4.5 L21,-4.5'), P('M25,-4.5 L25,4.5 L32,4.5')),
+    },
+    tijdschakelaar: {
+      naam: 'Tijdschakelaar', groep: 'Stopcontacten en schakelaars', w: 40, out: 38, center: 23, wall: false, profiel: 'licht',
+      draw: () => wide(C(16, 0, 5.2, { w: 1 }), L(16, 0, 16, -3.6, { w: 1 }), L(16, 0, 18.8, 0, { w: 1 }), L(23.5, 0, 27, 0, { w: 1 }), L(27, 0, 32.5, -3.2, { w: 1 }), L(32.5, 0, 36, 0, { w: 1 })),
+    },
+    minuterie: {
+      naam: 'Minuterie (trappenhuisautomaat)', groep: 'Stopcontacten en schakelaars', w: 40, out: 38, center: 23, wall: false, profiel: 'licht',
+      draw: () => wide(T(23, 3.6, 't', { anchor: 'middle', size: 11 })),
     },
     bewegingsmelder: {
       naam: 'Bewegingsmelder', groep: 'Stopcontacten en schakelaars', w: 36, out: 34, center: 21, wall: true, profiel: 'licht',
@@ -91,22 +117,27 @@
       naam: 'Lichtpunt', groep: 'Verlichting', w: 30, out: 15, center: 15, wall: false, profiel: 'licht',
       def: { type: 'plafond', aantal: 1 },
       fields: [
-        { k: 'type', l: 'Type', t: 'select', o: ['plafond', 'wand', 'TL', 'spot'] },
+        { k: 'type', l: 'Type', t: 'select', o: ['plafond', 'wand', 'TL', 'spot', 'LED', 'noodverlichting centraal', 'noodverlichting decentraal'] },
         { k: 'aantal', l: 'Aantal lampen', t: 'number', min: 1, max: 50 },
       ],
-      dims(p) { return p.type === 'TL' ? { w: 40, out: 38, center: 23 } : null; },
+      dims(p) { return { TL: { w: 40, out: 36, center: 22 }, spot: { w: 30, out: 27, center: 20 }, LED: { w: 28, out: 22, center: 15 }, 'noodverlichting decentraal': { w: 30, out: 26, center: 15 } }[p.type] || null; },
       draw(p) {
-        let a;
-        if (p.type === 'TL') a = [L(0, 0, 8, 0), R(8, -4, 30, 8)];
-        else {
-          a = [L(0, 0, 15, 0), L(7, -8, 23, 8), L(7, 8, 23, -8)];
-          if (p.type === 'wand') a.push(L(4, -9, 4, 9, { w: 2 }));
-          if (p.type === 'spot') a.push(C(15, 0, 10.5));
+        const cross = [L(7, -8, 23, 8), L(7, 8, 23, -8)];
+        let a, tx = 26;
+        switch (p.type) {
+          case 'TL': a = [L(0, 0, 8, 0), L(8, 0, 36, 0, { w: 2.2 }), L(8, -5.5, 8, 5.5, { w: 2.2 }), L(36, -5.5, 36, 5.5, { w: 2.2 })]; tx = 22; break;
+          case 'spot': a = [L(0, 0, 9.5, 0), P('M13.25,-8.04 A10.5,10.5 0 0 0 13.25,8.04'), C(20, 0, 7), L(15.05, -4.95, 24.95, 4.95), L(15.05, 4.95, 24.95, -4.95)]; tx = 29; break;
+          case 'LED': a = [L(0, 0, 12, 0), P('M12,-6.5 L22,0 L12,6.5 Z', FILL), L(22, -6.5, 22, 6.5)]; break;
+          case 'noodverlichting centraal': a = [L(0, 0, 15, 0), ...cross, C(15, 0, 4.6, FILL)]; break;
+          case 'noodverlichting decentraal': a = [L(0, 0, 4, 0), R(4, -11, 22, 22), ...cross, C(15, 0, 4.6, FILL)]; tx = 28; break;
+          default:
+            a = [L(0, 0, 15, 0), ...cross];
+            if (p.type === 'wand') a.push(L(4, -9, 4, 9, { w: 2 }));
         }
-        if (p.aantal > 1) a.push(T(p.type === 'TL' ? 23 : 26, -11.5, '×' + p.aantal, { size: 8.5, bold: 1, anchor: p.type === 'TL' ? 'middle' : 'start' }));
+        if (p.aantal > 1) a.push(T(tx, -11.5, '×' + p.aantal, { size: 8.5, bold: 1, anchor: p.type === 'TL' ? 'middle' : 'start' }));
         return a;
       },
-      variant: (p) => ({ wand: 'Wandlamp', TL: 'TL-lamp', spot: 'Spot / inbouwlamp' }[p.type] || 'Lichtpunt'),
+      variant: (p) => ({ wand: 'Wandlamp', TL: 'TL-verlichting', spot: 'Spot', LED: 'LED', 'noodverlichting centraal': 'Noodverlichting (centraal)', 'noodverlichting decentraal': 'Noodverlichting (decentraal)' }[p.type] || 'Lichtpunt'),
     },
     /* De toestellen volgen de gangbare symbolen op Belgische schema's (zoals in Trikker). */
     kookplaat: {
@@ -183,6 +214,10 @@
     bel: {
       naam: 'Bel / zoemer', w: 24, out: 20, center: 14, wall: true, profiel: 'licht',
       draw: () => [L(0, 0, 10, 0), L(10, -10, 10, 10), P('M10,-10 A10,10 0 0 1 10,10')],
+    },
+    deurslot: {
+      naam: 'Deurslot (elektrisch)', w: 38, out: 34, center: 21, profiel: 'licht',
+      draw: () => [L(0, 0, 8, 0), P('M8,-9 L28,-9 L34,9 L8,9 Z'), P('M12.5,4 Q12.5,-4 16.5,-4 Q20.5,-4 20.5,4 Q20.5,-4 24.5,-4 Q28.5,-4 28.5,4', { w: 1 })],
     },
     thermostaat: { naam: 'Thermostaat', wall: true, profiel: 'licht', draw: () => boxText('t°') },
     aansluitpunt: {
