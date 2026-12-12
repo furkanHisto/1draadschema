@@ -101,6 +101,7 @@ main { min-height: 0; position: relative; }
 .paper { background: #fff; box-shadow: var(--shadow); border-radius: 3px; display: inline-block; min-width: 100%; min-height: 100%; }
 .paper svg { display: block; }
 .paper.armed svg { cursor: crosshair; }
+.paper svg { user-select: none; -webkit-user-select: none; }
 .hit { fill: transparent; stroke: none; cursor: pointer; }
 .hit:hover { fill: rgba(11, 99, 206, .07); }
 .hit.sel { fill: rgba(11, 99, 206, .12); stroke: #0b63ce; stroke-width: 1.4; }

@@ -314,14 +314,17 @@
     const p = S.project, sub = S.sel && p.nodes[S.sel] ? new Set(EDS.subtree(p, S.sel)) : new Set();
     let dots = '';
     if (S.tool) {
-      const tc = EDS.cls(S.tool.kind);
+      const tc = EDS.cls(S.tool.kind), rail = tc === 'kring' || tc === 'diff';
+      const dot = (a, attr) => `<g class="dot" ${attr}>${a.fx != null && (a.fx !== a.x || a.fy !== a.y) ? `<line x1="${a.fx}" y1="${a.fy}" x2="${a.x}" y2="${a.y}"/>` : ''}<circle class="halo" cx="${a.x}" cy="${a.y}" r="11"/><circle class="pt" cx="${a.x}" cy="${a.y}" r="5"/></g>`;
+      // beveiligingen en gekopieerde kringen: een bolletje op elke plaats van de rail (vooraan, tussenin, achteraan)
+      if (rail) lay.slots.forEach((sl, i) => { if (EDS.planInsert(p, S.tool, sl.parent, sl.index).ok) dots += dot(sl, `data-slot="${i}"`); });
       Object.values(lay.anchors).forEach((a) => {
         const c = EDS.cls(p.nodes[a.id].kind);
+        if (rail) return;
         if (c === 'load' && tc !== 'kabel') return;
         const plan = EDS.planAttach(p, S.tool, a.id);
         if (!plan.ok || plan.mod || plan.via) return;
-        const stub = a.fx != null && (a.fx !== a.x || a.fy !== a.y) ? `<line x1="${a.fx}" y1="${a.fy}" x2="${a.x}" y2="${a.y}"/>` : '';
-        dots += `<g class="dot" data-id="${a.id}">${stub}<circle class="halo" cx="${a.x}" cy="${a.y}" r="11"/><circle class="pt" cx="${a.x}" cy="${a.y}" r="5"/></g>`;
+        dots += dot(a, `data-id="${a.id}"`);
       });
     }
     paper.innerHTML = `<svg width="${Math.round(lay.w * z)}" height="${Math.round(lay.h * z)}" viewBox="0 0 ${lay.w} ${lay.h}" role="img" aria-label="Eendraadschema">${EDS.svgPrims(lay.prims)}${lay.hits.map((h) => `<rect class="hit${h.id === S.sel ? ' sel' : sub.has(h.id) ? ' sel2' : ''}" data-id="${h.id}" x="${h.x}" y="${h.y}" width="${h.w}" height="${h.h}" rx="4"/>`).join('')}${dots}</svg>`;
@@ -446,7 +449,8 @@
       return;
     }
     if (!r) { defaultHint(); return; }
-    const plan = EDS.planAttach(S.project, S.tool, r.dataset.id);
+    const sl = r.dataset.slot != null ? lay.slots[+r.dataset.slot] : null;
+    const plan = sl ? EDS.planInsert(S.project, S.tool, sl.parent, sl.index) : EDS.planAttach(S.project, S.tool, r.dataset.id);
     if (!isDown) { r.classList.add(plan.ok ? 'ok' : 'bad'); setHint(esc(plan.ok ? 'Klik: ' + plan.msg : plan.msg), plan.ok ? 'ok' : 'bad'); return; }
     if (!plan.ok) { EDS.toast(plan.msg); return; }
     const nid = plan.run();
@@ -825,7 +829,7 @@
         if (!mod || typing || e.altKey) return;
         if (S.tab === 'eendraad') {
           if (k === 'd' && S.sel) { e.preventDefault(); nodeAction('dup'); }
-          else if (k === 'c' && S.sel && !String(window.getSelection && window.getSelection()).trim()) { e.preventDefault(); copyNode(); }
+          else if (k === 'c' && S.sel) { e.preventDefault(); copyNode(); }
           else if (k === 'v' && S.clip) { e.preventDefault(); armPaste(); }
         } else if (S.tab === 'situatie' && k === 'd') { e.preventDefault(); EDS.plan.dup(); }
         return;

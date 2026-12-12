@@ -165,8 +165,9 @@
 
   /* Kopie van een deelboom (zonder ids) en terug invoegen */
   EDS.copyTree = function (p, id) {
-    const n = p.nodes[id];
-    return { kind: n.kind, props: Object.assign({}, n.props), children: n.children.map((c) => EDS.copyTree(p, c)) };
+    const n = p.nodes[id], props = Object.assign({}, n.props);
+    if (EDS.cls(n.kind) === 'kring') props.letter = '';   // een kopie krijgt een eigen, automatische letter
+    return { kind: n.kind, props, children: n.children.map((c) => EDS.copyTree(p, c)) };
   };
   EDS.addTree = function (p, parentId, tree, index) {
     const n = { id: EDS.uid(), kind: tree.kind, props: Object.assign({}, tree.props), children: [], parent: null };
@@ -301,6 +302,22 @@
       }
     }
     return fail('Hier kan dit niet geplaatst worden');
+  };
+
+  /* Beveiliging (of gekopieerde kring) op een vaste plaats op de rail van een bord of differentieel zetten.
+     index = plaats tussen de bestaande onderdelen. Geeft { ok, msg, run() } zoals planAttach. */
+  EDS.planInsert = function (p, tool, parentId, index) {
+    const par = p.nodes[parentId];
+    const clip = tool.clip || null, kind = clip ? clip.kind : tool.kind, tc = EDS.cls(kind);
+    if (!par || (tc !== 'diff' && tc !== 'kring')) return { ok: false, msg: '' };
+    const c = EDS.cls(par.kind);
+    if (c !== 'bord' && c !== 'diff') return { ok: false, msg: '' };
+    const hasDiff = par.children.some((ch) => EDS.cls(p.nodes[ch].kind) === 'diff');
+    if (c === 'bord' && tc === 'kring' && kind !== 'diffautomaat' && hasDiff) return { ok: false, msg: 'Zet een kring achter een differentieel, niet rechtstreeks op de rail van het bord' };
+    const naam = clip ? 'Kopie' : EDS.kindInfo(kind).naam, lab = EDS.computeLabels(p).lab;
+    const prev = index > 0 ? p.nodes[par.children[index - 1]] : null;
+    const waar = !prev ? (c === 'bord' ? `vooraan in ${par.props.naam}` : `als eerste achter dit ${par.kind === 'scheider' ? 'toestel' : 'differentieel'}`) : EDS.cls(prev.kind) === 'kring' ? `onder kring ${lab[prev.id]}` : 'onder het vorige onderdeel';
+    return { ok: true, msg: `${naam} ${waar} plaatsen`, run: () => (clip ? EDS.addTree(p, parentId, clip, index) : add(p, parentId, mk(kind, tool.props), index)) };
   };
 
   /* ---------- AREI-controle (hulpmiddel, geen garantie) ---------- */

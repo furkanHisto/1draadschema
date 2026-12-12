@@ -56,7 +56,13 @@
 
   EDS.layoutSchema = function (project) {
     const N = project.nodes, info = EDS.computeLabels(project), lab = info.lab;
-    const P = [], hits = [], rows = [], anchors = {};
+    const P = [], hits = [], rows = [], anchors = {}, slots = [];
+    /* invoegplaatsen op de rail van een bord of differentieel: vooraan, tussen twee kringen en achteraan */
+    const busSlots = (parent, bx, tops, lys, endY) => {
+      slots.push({ parent, index: 0, x: bx, y: lys.length ? lys[0] : endY });
+      for (let i = 1; i < tops.length; i++) slots.push({ parent, index: i, x: bx, y: tops[i] });
+      if (lys.length) slots.push({ parent, index: lys.length, x: bx, y: endY, fx: bx, fy: lys[lys.length - 1] });
+    };
     const anchor = (id, x, y, fx, fy) => { anchors[id] = { id, x, y, fx, fy }; };
     let maxX = 0, maxY = 0;
     const ext = (x, y) => { if (x > maxX) maxX = x; if (y > maxY) maxY = y; };
@@ -79,9 +85,10 @@
       const hitAt = hits.length;
       text(x + 6, y + 13, b.props.naam || 'Bord', { bold: 1, size: 10 });
       let cy = y + NAME_H;
-      const lys = [];
+      const lys = [], tops = [];
       kids.forEach((cid, i) => {
         if (i > 0) rows.push(cy);
+        tops.push(cy);
         const h = layoutProt(N[cid], x0, cy, right);
         lys.push(cy + LY); cy += h;
       });
@@ -94,6 +101,7 @@
       line(x, top, x, bot, d); line(right, top, right, bot, d);
       hit(b.id, x, top, right - x, bot - top, hitAt);
       if (lys.length) anchor(b.id, x0, bot - 7, x0, lys[lys.length - 1]); else anchor(b.id, x0, entryLy);
+      busSlots(b.id, x0, tops, lys, lys.length ? bot - 7 : entryLy);
       return { h: H, right };
     }
 
@@ -127,9 +135,10 @@
       const cx = x + DEV_W;
       if (c === 'diff') {
         let cy = y;
-        const lys = [];
+        const lys = [], tops = [];
         nd.children.forEach((cid, i) => {
           if (i > 0) rows.push(cy);
+          tops.push(cy);
           const h = layoutProt(N[cid], cx, cy, right);
           lys.push(cy + LY); cy += h;
         });
@@ -137,6 +146,7 @@
         if (!nd.children.length) text(cx + 10, ly + 3, '← klik hier met een automaat', { size: 8.5, c: HINT });
         const dh = Math.max(ROW, cy - y);
         if (lys.length) anchor(nd.id, cx, y + dh - 9, cx, lys[lys.length - 1]); else anchor(nd.id, cx, ly);
+        busSlots(nd.id, cx, tops, lys, lys.length ? y + dh - 9 : ly);
         return dh;
       }
       if (right > cx) line(cx, ly, right, ly);
@@ -229,7 +239,7 @@
     ext(ax + 20, ay + 50);
 
     rows.sort((a, b) => a - b);
-    return { prims: P, hits, rows, anchors, w: maxX + 24, h: maxY + 16, info };
+    return { prims: P, hits, rows, anchors, slots, w: maxX + 24, h: maxY + 16, info };
   };
 
   /* Knip een stuk [ys, ye) uit de tekening voor één PDF-blad. */
