@@ -127,6 +127,8 @@ main { min-height: 0; position: relative; }
 .plan-host { min-height: 0; background: #fff; position: relative; overflow: hidden; }
 .plan-svg { width: 100%; height: 100%; display: block; touch-action: none; cursor: default; outline: none; }
 .plan-svg.panning { cursor: grabbing; }
+.plan-svg { user-select: none; -webkit-user-select: none; }
+.plan-svg .hbtn { cursor: pointer; }
 .plan-svg:not([data-tool="select"]) { cursor: crosshair; }
 .scan-ref { position: relative; flex: none; height: 34%; min-height: 120px; overflow: auto; resize: vertical; background: #e9edf1; border-bottom: 2px solid var(--line); }
 .scan-ref.big { height: 62%; }

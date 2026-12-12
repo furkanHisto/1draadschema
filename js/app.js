@@ -506,7 +506,7 @@
   function renderBarSituatie() {
     const p = S.project, pl = EDS.plan.curPlan();
     $('bar-situatie').innerHTML = p.plans.map((x) => `<button class="chip${x.id === pl.id ? ' on' : ''}" data-plan="${x.id}">${esc(x.naam)}</button>`).join('') +
-      `<button class="chip" data-pa="add" title="Verdieping toevoegen">+ Verdieping</button><span class="sep"></span><button class="chip" data-pa="zo">−</button><button class="chip" data-pa="zi">+</button><button class="chip" data-pa="fit">Passend</button><span class="sep"></span><button class="chip" data-pa="scan" title="Kamers en symbolen overnemen uit een foto van een bestaand plan">Foto scannen…</button><button class="chip${pl.maten !== false ? ' on' : ''}" data-pa="maten" title="Lengte bij elke muur tonen, ook in de PDF">Maten</button><button class="chip" data-pa="bg">${pl.bg ? 'Andere achtergrond…' : 'Grondplan-afbeelding laden…'}</button>`;
+      `<button class="chip" data-pa="add" title="Verdieping toevoegen">+ Verdieping</button><span class="sep"></span><button class="chip" data-pa="zo">−</button><button class="chip" data-pa="zi">+</button><button class="chip" data-pa="fit">Passend</button><span class="sep"></span><button class="chip" data-pa="scan" title="Kamers en symbolen overnemen uit een foto van een bestaand plan">Foto scannen…</button><button class="chip${pl.maten === true ? ' on' : ''}" data-pa="maten" title="Aan: de lengte staat altijd bij elke muur, ook in de PDF. Uit: alleen tijdens het tekenen en bij de muur die je aanklikt.">Maten</button><button class="chip" data-pa="bg">${pl.bg ? 'Andere achtergrond…' : 'Grondplan-afbeelding laden…'}</button>`;
   }
   function renderPlanInspector() {
     const el = $('insp-situatie'), p = S.project, pl = EDS.plan.curPlan(), sg = EDS.planSelObj();
@@ -795,7 +795,7 @@
       if (k === 'zi') EDS.plan.zoom(1.25); else if (k === 'zo') EDS.plan.zoom(0.8); else if (k === 'fit') EDS.plan.fit();
       else if (k === 'bg') $('file-bg').click();
       else if (k === 'scan') { flush(); EDS.scanDialog('plan'); }
-      else if (k === 'maten') { const pl = EDS.plan.curPlan(); pl.maten = pl.maten === false; EDS.commit(); }
+      else if (k === 'maten') { const pl = EDS.plan.curPlan(); pl.maten = pl.maten !== true; EDS.commit(); }
       else if (k === 'add') { const naam = await EDS.ask({ title: 'Verdieping toevoegen', label: 'Naam', value: 'Verdieping ' + S.project.plans.length }); if (naam != null) { const pl = EDS.newPlan(naam.trim() || 'Verdieping'); S.project.plans.push(pl); S.planId = pl.id; PS.sel = null; EDS.commit(); } }
     });
     const pinsp = $('insp-situatie');

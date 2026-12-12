@@ -114,14 +114,14 @@
     return { prims: out, bounds: empty ? { x1: 0, y1: 0, x2: 1000, y2: 700 } : { x1, y1, x2, y2 }, empty };
   };
 
-  /* Maten: lengte bij elke muur (als maten aan staat) en bij elke maatlijn. size = teksthoogte in cm op het plan. */
+  /* Maten: lengte bij muren en bij elke maatlijn. maten = true (alle muren), false (geen) of {muurId: 1} (alleen die muren). size = teksthoogte in cm op het plan. */
   EDS.planDims = function (plan, size, maten, minLen) {
     const out = [], pts = [];
     plan.walls.forEach((w) => { if (isWall(w)) pts.push([w.x1, w.y1], [w.x2, w.y2]); });
     const cx = pts.reduce((s, q) => s + q[0], 0) / (pts.length || 1), cy = pts.reduce((s, q) => s + q[1], 0) / (pts.length || 1);
     plan.walls.forEach((w) => {
       const real = isWall(w);
-      if (real ? !maten : w.kind !== 'maat') return;
+      if (real ? !(maten === true || (maten && maten[w.id])) : w.kind !== 'maat') return;
       const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len = Math.hypot(dx, dy);
       if (len < (real ? Math.max(40, minLen || 0) : 5)) return;
       let nx = -dy / len, ny = dx / len;
@@ -207,10 +207,14 @@
         parts.push(`<line x1="${o.x1}" y1="${o.y1}" x2="${o.x2}" y2="${o.y2}" stroke="${c}" stroke-width="${wd(o) + 6 * px}" opacity=".35" stroke-linecap="square"/>`);
         [[o.x1, o.y1], [o.x2, o.y2]].forEach(([hx, hy]) => parts.push(`<circle cx="${hx}" cy="${hy}" r="${6 * px}" fill="#fff" stroke="${c}" stroke-width="${2 * px}"/>`));
       }
-      if (PS.sel.type === 'open') parts.push(`<circle cx="${o.x}" cy="${o.y}" r="${(o.w || 90) / 2 + 6}" fill="var(--sel-fill)" stroke="${c}" stroke-width="${1.5 * px}"/>`);
+      if (PS.sel.type === 'open') parts.push(`<circle cx="${o.x}" cy="${o.y}" r="${(o.w || 90) / 2 + 6}" fill="none" stroke="${c}" stroke-width="${1.5 * px}" stroke-dasharray="${5 * px} ${4 * px}"/>`);
       if (PS.sel.type === 'furn') parts.push(`<g transform="translate(${o.x} ${o.y}) rotate(${o.rot || 0})"><rect x="${-o.w / 2 - 5}" y="${-o.d / 2 - 5}" width="${o.w + 10}" height="${o.d + 10}" fill="var(--sel-fill)" stroke="${c}" stroke-width="${1.5 * px}"/></g>`);
       if (PS.sel.type === 'text') { const w = EDS.tw(o.s, o.size || 24) + 14, h = (o.size || 24) * 1.4; parts.push(`<rect x="${o.x - w / 2}" y="${o.y - h * 0.78}" width="${w}" height="${h}" fill="var(--sel-fill)" stroke="${c}" stroke-width="${1.5 * px}"/>`); }
     }
+    if (sg && PS.tool === 'select') handles().forEach((hd) => {
+      if (hd.fx != null) parts.push(`<line x1="${hd.fx}" y1="${hd.fy}" x2="${hd.x}" y2="${hd.y}" stroke="var(--sel)" stroke-width="${1.2 * px}"/>`);
+      parts.push(`<g class="hbtn" transform="translate(${hd.x} ${hd.y}) scale(${px})"><title>${hd.tip}</title><circle r="11" fill="#fff" stroke="var(--sel)" stroke-width="1.6"/><g transform="rotate(${hd.rot || 0})" fill="none" stroke="var(--sel)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${H_ICON[hd.k]}</g></g>`);
+    });
     if (PS.linkA) { const a = pl.items.find((i) => i.id === PS.linkA); if (a) { const g = itemGeo(pl, a); parts.push(`<circle cx="${g.cx}" cy="${g.cy}" r="${g.r + 4}" fill="none" stroke="var(--ok)" stroke-width="${2 * px}"/>`); } }
     if (PS.calib && PS.calib.length) PS.calib.forEach((c) => parts.push(`<circle cx="${c.x}" cy="${c.y}" r="${5 * px}" fill="var(--err)"/>`));
     if (preview) parts.push(preview);
@@ -219,7 +223,10 @@
   }
   function drawDims() {
     const pl = curPlan(), z = view().z;
-    dims.innerHTML = EDS.svgPrims(EDS.planDims(pl, 11.5 / z, pl.maten !== false, 46 / z));
+    // muurmaten: altijd als "Maten" aan staat, anders alleen tijdens het tekenen en bij de aangeklikte muur
+    const tekenen = !!LINE_TOOLS[PS.tool] || PS.tool === 'kamer';
+    const toon = pl.maten === true || tekenen ? true : PS.sel && PS.sel.type === 'wall' ? { [PS.sel.id]: 1 } : false;
+    dims.innerHTML = EDS.svgPrims(EDS.planDims(pl, 11.5 / z, toon, toon === true ? 46 / z : 0));
   }
   /* kader rechtsonder: maat van wat je tekent of selecteert + schaalbalk */
   function drawLegend() {
@@ -248,6 +255,7 @@
 
   function hitTest(x, y) {
     const pl = curPlan(), tol = 8 / view().z;
+    if (PS.sel) { const hs = handles(); for (const hd of hs) if (Math.hypot(x - hd.x, y - hd.y) < 13 / view().z) return { type: PS.sel.type, id: PS.sel.id, handle: hd.k }; }
     if (PS.sel && PS.sel.type === 'wall') {
       const sg = selGeo();
       if (sg) {
@@ -309,11 +317,51 @@
     return rows;
   };
 
+  /* knopjes bij het geselecteerde element: draaien (meubel, symbool) en openingsrichting (deur) */
+  function handles() {
+    const sg = selGeo();
+    if (!sg) return [];
+    const pl = curPlan(), o = sg.o, px = 1 / view().z, t = PS.sel.type;
+    if (t === 'furn') { const [dx, dy] = rot(0, -(o.d / 2 + 5 + 26 * px), o.rot || 0), [ex, ey] = rot(0, -(o.d / 2 + 5), o.rot || 0); return [{ k: 'rot', x: o.x + dx, y: o.y + dy, fx: o.x + ex, fy: o.y + ey, tip: 'Slepen = draaien, klikken = 90° verder' }]; }
+    if (t === 'item') { const g = itemGeo(pl, o); return [{ k: 'rot', x: g.cx, y: g.cy - (g.r + 4 + 26 * px), fx: g.cx, fy: g.cy - g.r - 4, tip: 'Slepen = draaien, klikken = 90° verder' }]; }
+    if (t === 'open' && o.type === 'deur') {
+      const [dx, dy] = rot((o.w || 90) / 2 + 6 + 20 * px, 0, o.rot || 0), out = [{ k: 'flip', x: o.x + dx, y: o.y + dy, rot: o.rot || 0, tip: 'Deur naar de andere kant laten opendraaien' }];
+      if (o.soort !== 'dubbel') out.push({ k: 'mirror', x: o.x - dx, y: o.y - dy, rot: o.rot || 0, tip: o.soort === 'schuif' ? 'Schuifrichting wisselen' : 'Scharnier naar de andere kant' });
+      return out;
+    }
+    return [];
+  }
+  const H_ICON = {
+    rot: '<path d="M4.7,-1.7 A5,5 0 1 0 3.3,3.8" /><path d="M4.7,-1.7 L5.2,-5.2 M4.7,-1.7 L1.3,-2.4" />',
+    flip: '<path d="M0,-5.5 V5.5 M-2.8,-2.7 L0,-5.5 L2.8,-2.7 M-2.8,2.7 L0,5.5 L2.8,2.7" />',
+    mirror: '<path d="M-5.5,0 H5.5 M-2.7,-2.8 L-5.5,0 L-2.7,2.8 M2.7,-2.8 L5.5,0 L2.7,2.8" />',
+  };
+
   function onDown(e) {
     if (e.button === 1 || (e.button === 0 && e.altKey)) { startPan(e); return; }
     if (e.button !== 0) return;
-    const pl = curPlan(), w = toWorld(e), proj = S().project;
+    e.preventDefault();
+    svg.focus({ preventScroll: true });
+    const w = toWorld(e);
     svg.setPointerCapture(e.pointerId);
+    // tekengereedschap: klikken = tekenen (bij loslaten), slepen = het plan verschuiven
+    if (PS.tool !== 'select') { PS.drag = { kind: 'tool', sx: e.clientX, sy: e.clientY, w }; return; }
+    const h = hitTest(w.x, w.y);
+    if (!h) { if (PS.sel) { PS.sel = null; EDS.refresh(); } startPan(e); return; }
+    const sg0 = selGeo();
+    if (h.handle === 'rot') { PS.drag = { kind: 'rot', sx: e.clientX, sy: e.clientY, a0: deg(Math.atan2(w.y - sg0.o.y, w.x - sg0.o.x)), orig: sg0.o.rot || 0, moved: false }; return; }
+    if (h.handle) { sg0.o[h.handle] = !sg0.o[h.handle]; EDS.commit(); return; }
+    const isSel = PS.sel && PS.sel.id === h.id;
+    // muren, teksten, deuren en meubels eerst aanklikken en dan pas verslepen: zo verschuif je niets per ongeluk
+    if (!isSel && h.type !== 'item') { PS.drag = { kind: 'pick', sx: e.clientX, sy: e.clientY, h }; return; }
+    PS.sel = { type: h.type, id: h.id };
+    if (!isSel) EDS.refresh();
+    const sg = selGeo();
+    PS.drag = { kind: 'move', end: h.end, start: w, orig: JSON.parse(JSON.stringify(sg.o)), moved: false };
+  }
+
+  function toolClick(w) {
+    const pl = curPlan(), proj = S().project;
     switch (PS.tool) {
       case 'place': {
         const { kind, pos, node } = placeAt(w);
@@ -339,7 +387,18 @@
         } else { PS.chain = pt; PS.chain0 = pt; redraw(); }
         return;
       }
-      case 'kamer': PS.drag = { kind: 'room', a: { x: snap(w.x, 10), y: snap(w.y, 10) } }; return;
+      case 'kamer': {
+        const pt = { x: snap(w.x, 10), y: snap(w.y, 10) };
+        if (!PS.room) { PS.room = pt; redraw(); return; }
+        const x1 = Math.min(PS.room.x, pt.x), y1 = Math.min(PS.room.y, pt.y), x2 = Math.max(PS.room.x, pt.x), y2 = Math.max(PS.room.y, pt.y);
+        if (x2 - x1 < 50 || y2 - y1 < 50) { EDS.toast('Een kamer is minstens 50 cm op 50 cm. Klik verder weg voor de tweede hoek.'); return; }
+        const has = (a, b, c, dd) => pl.walls.some((q) => (q.x1 === a && q.y1 === b && q.x2 === c && q.y2 === dd) || (q.x1 === c && q.y1 === dd && q.x2 === a && q.y2 === b));
+        [[x1, y1, x2, y1], [x2, y1, x2, y2], [x2, y2, x1, y2], [x1, y2, x1, y1]].forEach(([a, b, c, dd]) => { if (!has(a, b, c, dd)) pl.walls.push({ id: EDS.uid(), x1: a, y1: b, x2: c, y2: dd }); });
+        const t = { id: EDS.uid(), x: (x1 + x2) / 2, y: (y1 + y2) / 2, s: 'Kamer', size: 24 };
+        pl.texts.push(t); PS.sel = { type: 'text', id: t.id }; PS.tool = 'select'; PS.room = null; live = '';
+        EDS.commit(); EDS.focusField('s');
+        return;
+      }
       case 'deur': case 'deur2': case 'schuif': case 'doorgang': case 'raam': {
         const ot = OPEN_TOOLS[PS.tool], nw = nearestWall(pl, w.x, w.y);
         if (!nw || nw.d > 60) { EDS.toast('Klik op een muur om dit te plaatsen'); return; }
@@ -381,15 +440,6 @@
         if (PS.calib.length === 2) finishCalib();
         return;
       }
-      default: {
-        const h = hitTest(w.x, w.y);
-        if (!h) { if (PS.sel) { PS.sel = null; EDS.refresh(); } startPan(e); return; }
-        const changed = !PS.sel || PS.sel.id !== h.id;
-        PS.sel = { type: h.type, id: h.id };
-        if (changed) EDS.refresh();
-        const sg = selGeo();
-        PS.drag = { kind: 'move', end: h.end, start: w, orig: JSON.parse(JSON.stringify(sg.o)), moved: false };
-      }
     }
   }
 
@@ -401,14 +451,23 @@
   }
 
   function onMove(e) {
-    const pl = curPlan(), w = toWorld(e), v = view(), d = PS.drag;
+    const pl = curPlan(), w = toWorld(e), v = view();
+    let d = PS.drag;
+    if (d && (d.kind === 'tool' || d.kind === 'pick')) {
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 5) { PS.drag = { kind: 'pan', sx: d.sx, sy: d.sy, px: v.px, py: v.py }; svg.classList.add('panning'); live = ''; drawOverlay(); }
+      else if (d.kind === 'pick') return;
+    }
+    d = PS.drag;
     if (d && d.kind === 'pan') { v.px = d.px + e.clientX - d.sx; v.py = d.py + e.clientY - d.sy; applyView(); return; }
-    if (d && d.kind === 'room') {
-      const b = { x: snap(w.x, 10), y: snap(w.y, 10) }; d.b = b;
-      const x = Math.min(d.a.x, b.x), y = Math.min(d.a.y, b.y), ww = Math.abs(b.x - d.a.x), hh = Math.abs(b.y - d.a.y);
-      const q = 1 / v.z;
-      live = `Kamer: ${mtr(ww)} × ${mtr(hh)} m (${((ww * hh) / 10000).toFixed(1).replace('.', ',')} m²)`;
-      drawOverlay(`<rect x="${x}" y="${y}" width="${ww}" height="${hh}" fill="var(--sel-fill)" stroke="var(--sel)" stroke-width="${WALL}" opacity=".6"/>` + (ww > 0 && hh > 0 ? pill(x + ww / 2, y - 16 * q, mtr(ww) + ' m', q) + pill(x - 34 * q, y + hh / 2, mtr(hh) + ' m', q) : ''));
+    if (d && d.kind === 'rot') {
+      const sg = selGeo();
+      if (!sg) return;
+      if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
+      d.moved = true;
+      const o = sg.o, a = d.orig + deg(Math.atan2(w.y - o.y, w.x - o.x)) - d.a0;
+      o.rot = ((snap(a, 15) % 360) + 360) % 360;
+      live = `Draaiing: ${o.rot}°`;
+      redraw();
       return;
     }
     if (d && d.kind === 'move') {
@@ -447,6 +506,16 @@
         live = `${lt.naam}: ${mtr(len)} m`;
       }
       drawOverlay(s);
+    } else if (PS.tool === 'kamer') {
+      const b = { x: snap(w.x, 10), y: snap(w.y, 10) };
+      let sv = `<circle cx="${b.x}" cy="${b.y}" r="${5 * px}" fill="var(--sel)"/>`;
+      live = '';
+      if (PS.room) {
+        const x = Math.min(PS.room.x, b.x), y = Math.min(PS.room.y, b.y), ww = Math.abs(b.x - PS.room.x), hh = Math.abs(b.y - PS.room.y);
+        live = `Kamer: ${mtr(ww)} × ${mtr(hh)} m (${((ww * hh) / 10000).toFixed(1).replace('.', ',')} m²)`;
+        sv += `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" fill="var(--sel-fill)" stroke="var(--sel)" stroke-width="${WALL}" opacity=".6"/>` + (ww > 0 && hh > 0 ? pill(x + ww / 2, y - 16 * px, mtr(ww) + ' m', px) + pill(x - 34 * px, y + hh / 2, mtr(hh) + ' m', px) : '');
+      }
+      drawOverlay(sv);
     } else if (PS.tool === 'furn' && PS.placing) {
       const F = FURN[PS.placing.furn];
       drawOverlay(EDS.svgPrims([{ t: 'g', tx: snap(w.x, 5), ty: snap(w.y, 5), items: F.draw(F.w, F.d) }], { ink: '#0b63ce' }));
@@ -467,18 +536,12 @@
     PS.drag = null;
     svg.classList.remove('panning');
     if (!d) return;
+    if (e.type === 'pointercancel') { live = ''; if (d.kind === 'move' || d.kind === 'rot') EDS.commit(); return; }
+    if (d.kind === 'tool') { toolClick(d.w); return; }
     live = '';
-    const pl = curPlan();
-    if (d.kind === 'room' && d.b) {
-      const x1 = Math.min(d.a.x, d.b.x), y1 = Math.min(d.a.y, d.b.y), x2 = Math.max(d.a.x, d.b.x), y2 = Math.max(d.a.y, d.b.y);
-      if (x2 - x1 >= 50 && y2 - y1 >= 50) {
-        const has = (a, b, c, dd) => pl.walls.some((w) => (w.x1 === a && w.y1 === b && w.x2 === c && w.y2 === dd) || (w.x1 === c && w.y1 === dd && w.x2 === a && w.y2 === b));
-        [[x1, y1, x2, y1], [x2, y1, x2, y2], [x2, y2, x1, y2], [x1, y2, x1, y1]].forEach(([a, b, c, dd]) => { if (!has(a, b, c, dd)) pl.walls.push({ id: EDS.uid(), x1: a, y1: b, x2: c, y2: dd }); });
-        const t = { id: EDS.uid(), x: (x1 + x2) / 2, y: (y1 + y2) / 2, s: 'Kamer', size: 24 };
-        pl.texts.push(t); PS.sel = { type: 'text', id: t.id }; PS.tool = 'select';
-        EDS.commit(); EDS.focusField('s');
-      } else drawOverlay();
-    } else if (d.kind === 'move' && d.moved) EDS.commit();
+    if (d.kind === 'pick') { PS.sel = { type: d.h.type, id: d.h.id }; EDS.refresh(); return; }
+    if (d.kind === 'rot') { const sg = selGeo(); if (sg && !d.moved) sg.o.rot = (((sg.o.rot || 0) + 90) % 360 + 360) % 360; EDS.commit(); return; }
+    if (d.kind === 'move' && d.moved) EDS.commit();
   }
 
   function onWheel(e) {
@@ -492,7 +555,8 @@
   /* rechtermuisknop: tekenen stoppen, of een keuzemenu op het aangeklikte element */
   function onContext(e) {
     e.preventDefault();
-    if (PS.drag) return;
+    if (PS.drag && PS.drag.kind !== 'tool') return;
+    PS.drag = null;
     if (PS.tool !== 'select' || PS.chain) { live = ''; EDS.plan.setTool('select'); return; }
     const w = toWorld(e), h = hitTest(w.x, w.y);
     if (!h) return;
@@ -540,6 +604,7 @@
         <g class="world"><rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#pgrid)"/><g class="content"></g><g class="dims"></g><g class="overlay"></g></g></svg><div class="plan-legend" aria-hidden="true"></div>`;
       svg = el.querySelector('svg'); world = svg.querySelector('.world'); content = svg.querySelector('.content'); overlay = svg.querySelector('.overlay'); dims = svg.querySelector('.dims'); legend = el.querySelector('.plan-legend');
       svg.addEventListener('contextmenu', onContext);
+      svg.addEventListener('dragstart', (e) => e.preventDefault());
       svg.addEventListener('pointerdown', onDown);
       svg.addEventListener('pointermove', onMove);
       svg.addEventListener('pointerup', onUp);
@@ -556,8 +621,8 @@
     },
     fit: () => fitView(),
     zoom(f) { const v = view(), r = svg.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2, z = Math.max(0.08, Math.min(4, v.z * f)); v.px = mx - ((mx - v.px) / v.z) * z; v.py = my - ((my - v.py) / v.z) * z; v.z = z; applyView(); drawDims(); drawOverlay(); },
-    setTool(t, placing) { PS.tool = t; PS.placing = placing || null; PS.chain = null; PS.linkA = null; PS.calib = null; live = ''; if (t !== 'select') PS.sel = null; EDS.refresh(); },
-    cancel() { live = ''; if (PS.tool !== 'select' || PS.chain) { if (LINE_TOOLS[PS.tool] && PS.chain) { PS.chain = null; redraw(); return true; } this.setTool('select'); return true; } if (PS.sel) { PS.sel = null; EDS.refresh(); return true; } return false; },
+    setTool(t, placing) { PS.tool = t; PS.placing = placing || null; PS.chain = null; PS.room = null; PS.linkA = null; PS.calib = null; live = ''; if (t !== 'select') PS.sel = null; EDS.refresh(); },
+    cancel() { live = ''; if (PS.tool !== 'select' || PS.chain) { if (LINE_TOOLS[PS.tool] && PS.chain) { PS.chain = null; redraw(); return true; } if (PS.room) { PS.room = null; redraw(); return true; } this.setTool('select'); return true; } if (PS.sel) { PS.sel = null; EDS.refresh(); return true; } return false; },
     dup() {
       const sg = selGeo();
       if (!sg) return false;
@@ -589,14 +654,19 @@
         case 'maat': return PS.chain ? 'Klik op het eindpunt van de maatlijn.' : 'Maatlijn: klik op het beginpunt en daarna op het eindpunt. De afstand komt erbij te staan.';
         case 'deur2': case 'schuif': case 'doorgang': return 'Klik op een muur om dit te plaatsen. Rechtermuisknop = stoppen.';
         case 'furn': return `${FURN[PS.placing.furn].naam}: klik op het plan. Daarna kan je draaien (R) en de afmetingen rechts aanpassen.`;
-        case 'kamer': return 'Kamer: sleep een rechthoek. Er komen vier muren en een naam die je meteen kan aanpassen.';
+        case 'kamer': return PS.room ? 'Klik op de tegenoverliggende hoek van de kamer. De maten staan erbij.' : 'Kamer: klik op een hoek en daarna op de tegenoverliggende hoek. Er komen vier muren en een naam die je meteen kan aanpassen.';
         case 'deur': return 'Deur: klik op een muur. De deur draait open naar de kant waar je klikt.';
         case 'raam': return 'Raam: klik op een muur.';
         case 'tekst': return 'Tekst: klik waar de tekst moet komen.';
         case 'link': return PS.linkA ? 'Klik nu op het lichtpunt dat bij deze schakelaar hoort.' : 'Verbinding: klik op een schakelaar en daarna op het lichtpunt. Nog eens klikken verwijdert de verbinding.';
         case 'kalibreer': return 'Klik twee punten aan op het grondplan waarvan je de werkelijke afstand kent.';
         case 'place': { const pc = PS.placing, pr = S().project; const lab = pc.nodeId ? EDS.computeLabels(pr).lab[pc.nodeId] : EDS.planName(pc.kind, pc.props); return `${lab} plaatsen: klik op het plan. Dicht bij een muur plakt het symbool vanzelf tegen de muur. Rechtermuisknop of Esc = stoppen.`; }
-        default: return 'Klik op een element om het te selecteren en te verslepen. Rechtermuisknop = menu. Sleep in het lege vlak om te schuiven, scroll om te zoomen. R = draaien, Delete = wissen.';
+        default: {
+          const t = PS.sel && PS.sel.type, sg = selGeo();
+          if (sg && (t === 'furn' || t === 'item')) return 'Sleep het ronde knopje boven het element om te draaien (klikken = 90° verder, of toets R). Sleep het element zelf om het te verplaatsen.';
+          if (sg && t === 'open' && sg.o.type === 'deur') return 'De knopjes naast de deur wisselen de kant waar ze opendraait en de kant van het scharnier. Sleep de deur langs de muur om ze te verplaatsen.';
+          return 'Slepen = het plan verschuiven, ook tijdens het tekenen. Klik op een element om het te selecteren; een geselecteerd element kan je verslepen. Scroll = zoomen, rechtermuisknop = menu.';
+        }
       }
     },
   };

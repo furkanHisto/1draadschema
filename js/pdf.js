@@ -72,7 +72,7 @@
     const plans = project.plans.filter((pl) => !EDS.planPrims(project, pl, lay.info.lab).empty);
     (plans.length ? plans : project.plans.slice(0, 1)).forEach((pl) => {
       const pp = EDS.planPrims(project, pl, lay.info.lab), b = pp.bounds;
-      const maten = pl.maten !== false && pl.walls.some((w) => EDS.isWall(w));
+      const maten = pl.maten === true && pl.walls.some((w) => EDS.isWall(w));
       const m = maten ? 2.6 * 2.4 / Math.min((aw - 8) / Math.max(100, b.x2 - b.x1), (ah - 14) / Math.max(100, b.y2 - b.y1)) : 0;   // rand voor de maten
       const bw = Math.max(100, b.x2 - b.x1) + 2 * m, bh = Math.max(100, b.y2 - b.y1) + 2 * m;
       const sc = Math.min((aw - 8) / bw, (ah - 14) / bh);
