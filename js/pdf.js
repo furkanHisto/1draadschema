@@ -72,11 +72,22 @@
     const plans = project.plans.filter((pl) => !EDS.planPrims(project, pl, lay.info.lab).empty);
     (plans.length ? plans : project.plans.slice(0, 1)).forEach((pl) => {
       const pp = EDS.planPrims(project, pl, lay.info.lab), b = pp.bounds;
-      const bw = Math.max(100, b.x2 - b.x1), bh = Math.max(100, b.y2 - b.y1);
-      const sc = Math.min((aw - 8) / bw, (ah - 8) / bh);
-      const tx = ax + (aw - bw * sc) / 2 - b.x1 * sc, ty = ay + (ah - bh * sc) / 2 - b.y1 * sc;
-      const body = [{ t: 'g', tx, ty, sc, swd: 1.3, items: pp.prims }];
+      const maten = pl.maten !== false && pl.walls.some((w) => EDS.isWall(w));
+      const m = maten ? 2.6 * 2.4 / Math.min((aw - 8) / Math.max(100, b.x2 - b.x1), (ah - 14) / Math.max(100, b.y2 - b.y1)) : 0;   // rand voor de maten
+      const bw = Math.max(100, b.x2 - b.x1) + 2 * m, bh = Math.max(100, b.y2 - b.y1) + 2 * m;
+      const sc = Math.min((aw - 8) / bw, (ah - 14) / bh);
+      const tx = ax + (aw - bw * sc) / 2 - (b.x1 - m) * sc, ty = ay + (ah - 6 - bh * sc) / 2 - (b.y1 - m) * sc;
+      const body = [{ t: 'g', tx, ty, sc, swd: 1.3, items: pp.prims.concat(pp.empty ? [] : EDS.planDims(pl, 2.4 / sc, maten)) }];
       if (pp.empty) body.push(T(W / 2, ay + ah / 2, 'Nog geen situatieschema getekend', { anchor: 'middle', size: 4, c: '#888' }));
+      else {
+        // schaalbalk linksonder
+        let L0 = 50;
+        [50, 100, 200, 500, 1000, 2000].forEach((c) => { if (c * sc <= 45) L0 = c; });
+        const sx = ax + 2, sy = ay + ah - 2.5, sl = L0 * sc;
+        body.push(L(sx, sy, sx + sl, sy, { w: 0.35 }), L(sx, sy - 1.6, sx, sy, { w: 0.35 }), L(sx + sl, sy - 1.6, sx + sl, sy, { w: 0.35 }), L(sx + sl / 2, sy - 1, sx + sl / 2, sy, { w: 0.25 }));
+        body.push(T(sx, sy - 2.4, '0', { size: 2.4, anchor: 'middle' }), T(sx + sl, sy - 2.4, L0 >= 100 ? L0 / 100 + ' m' : L0 + ' cm', { size: 2.4, anchor: 'middle' }));
+        if (maten) body.push(T(sx + sl + 9, sy, 'Maten in meter', { size: 2.4, c: '#555' }));
+      }
       pages.push({ kind: 'situatie', titel: 'Situatieschema', sub: pl.naam, extra: pp.empty ? '' : `Schaal ca. 1:${Math.round(10 / sc)}`, body, planScale: sc });
     });
 

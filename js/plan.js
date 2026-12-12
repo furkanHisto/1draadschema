@@ -3,25 +3,60 @@
   'use strict';
   const EDS = (window.EDS = window.EDS || {});
   const { L, P, T } = EDS.prim;
-  const WALL = 14, HALF = WALL / 2;
+  const WALL = 14;
+  const isWall = (w) => !w.kind || w.kind === 'muur';
+  const wd = (w) => (isWall(w) ? w.d || WALL : 4);
+  const mtr = (cm) => (cm / 100).toFixed(2).replace('.', ',');
+  EDS.mtr = mtr;
   const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
   const rot = (x, y, a) => { const c = Math.cos(rad(a)), s = Math.sin(rad(a)); return [x * c - y * s, x * s + y * c]; };
   const snap = (v, g) => Math.round(v / g) * g;
 
-  function openingPrims(o) {
-    const w = o.w || 90, h = w / 2, thin = { w: 2 };
-    const a = [EDS.RECT(-h, -HALF - 1, w, WALL + 2, { fill: '#fff', nostroke: 1 })];
+  /* deur (enkel, dubbel, schuif), raam of doorgang; D = dikte van de muur waarin de opening zit */
+  function openingPrims(o, D) {
+    D = D || WALL;
+    const w = o.w || 90, h = w / 2, thin = { w: 2 }, HALF = D / 2;
+    const a = [EDS.RECT(-h, -HALF - 1, w, D + 2, { fill: '#fff', nostroke: 1 })];
     if (o.type === 'raam') {
-      a.push(EDS.RECT(-h, -HALF, w, WALL, { sw: 2 }), L(-h, 0, h, 0, thin));
+      a.push(EDS.RECT(-h, -HALF, w, D, { sw: 2 }), L(-h, 0, h, 0, thin));
+      return a;
+    }
+    const f = o.flip ? 1 : -1, m = o.mirror ? -1 : 1, arc = { w: 1.5, dash: '6 5' };
+    a.push(L(-h, -HALF, -h, HALF, thin), L(h, -HALF, h, HALF, thin));
+    if (o.type === 'doorgang') return a;
+    if (o.soort === 'dubbel') {
+      a.push(L(-h, 0, -h, f * h, thin), L(h, 0, h, f * h, thin));
+      a.push(P(`M${-h},${f * h} A${h},${h} 0 0 ${f < 0 ? 1 : 0} 0,0`, arc), P(`M${h},${f * h} A${h},${h} 0 0 ${f < 0 ? 0 : 1} 0,0`, arc));
+    } else if (o.soort === 'schuif') {
+      const y = f * (HALF + 5);
+      a.push(L(-h * m, y, h * m * 0.12, y, { w: 4, cap: 'butt' }), L(h * m * 0.12, y, h * m, y, { w: 1.2, dash: '6 5' }));
     } else {
-      const f = o.flip ? 1 : -1, m = o.mirror ? -1 : 1;
-      a.push(L(-h, -HALF, -h, HALF, thin), L(h, -HALF, h, HALF, thin));
       a.push(L(-h * m, 0, -h * m, f * w, thin));
-      const sweep = (f < 0) === (m > 0) ? 1 : 0;
-      a.push(P(`M${-h * m},${f * w} A${w},${w} 0 0 ${sweep} ${h * m},0`, { w: 1.5, dash: '6 5' }));
+      a.push(P(`M${-h * m},${f * w} A${w},${w} 0 0 ${(f < 0) === (m > 0) ? 1 : 0} ${h * m},0`, arc));
     }
     return a;
   }
+  const OPEN_NAME = (o) => o.type === 'raam' ? 'Raam' : o.type === 'doorgang' ? 'Doorgang' : o.soort === 'dubbel' ? 'Dubbele deur' : o.soort === 'schuif' ? 'Schuifdeur' : 'Deur';
+  EDS.openName = OPEN_NAME;
+
+  /* ---------- interieur: meubels en sanitair op ware grootte (cm), getekend rond het middelpunt ---------- */
+  const fr = (x, y, w, h) => EDS.RECT(x, y, w, h, { sw: 2 });
+  const fl = (x1, y1, x2, y2) => L(x1, y1, x2, y2, { w: 1.5 });
+  const fe = (cx, cy, rx, ry) => ({ t: 'e', cx, cy, rx, ry, w: 1.5 });
+  const FURN = (EDS.FURN = {
+    bed2: { naam: 'Bed 2 pers.', w: 160, d: 200, draw: (w, d) => [fr(-w / 2, -d / 2, w, d), fr(-w / 2 + 8, -d / 2 + 8, w / 2 - 14, 34), fr(6, -d / 2 + 8, w / 2 - 14, 34), fl(-w / 2, -d / 2 + 56, w / 2, -d / 2 + 56)] },
+    bed1: { naam: 'Bed 1 pers.', w: 90, d: 200, draw: (w, d) => [fr(-w / 2, -d / 2, w, d), fr(-w / 2 + 8, -d / 2 + 8, w - 16, 34), fl(-w / 2, -d / 2 + 56, w / 2, -d / 2 + 56)] },
+    tafel: { naam: 'Tafel', w: 160, d: 90, draw: (w, d) => [fr(-w / 2, -d / 2, w, d)] },
+    zetel: { naam: 'Zetel', w: 200, d: 90, draw: (w, d) => [fr(-w / 2, -d / 2, w, d), fl(-w / 2, -d / 2 + 22, w / 2, -d / 2 + 22), fl(-w / 2 + 20, -d / 2 + 22, -w / 2 + 20, d / 2), fl(w / 2 - 20, -d / 2 + 22, w / 2 - 20, d / 2)] },
+    kast: { naam: 'Kast', w: 120, d: 60, draw: (w, d) => [fr(-w / 2, -d / 2, w, d), fl(-w / 2, -d / 2, w / 2, d / 2), fl(-w / 2, d / 2, w / 2, -d / 2)] },
+    aanrecht: { naam: 'Aanrecht', w: 240, d: 60, draw: (w, d) => [fr(-w / 2, -d / 2, w, d), fr(-w / 2 + 20, -d / 2 + 10, Math.min(70, w - 40), d - 22), fl(-w / 2, -d / 2 + 5, w / 2, -d / 2 + 5)] },
+    bad: { naam: 'Bad', w: 170, d: 75, draw: (w, d) => [fr(-w / 2, -d / 2, w, d), fe(0, 0, w / 2 - 9, d / 2 - 8), { t: 'c', cx: -w / 2 + 24, cy: 0, r: 4, w: 1.5 }] },
+    douche: { naam: 'Douche', w: 90, d: 90, draw: (w, d) => [fr(-w / 2, -d / 2, w, d), fl(-w / 2, -d / 2, w / 2, d / 2), fl(-w / 2, d / 2, w / 2, -d / 2), { t: 'c', cx: 0, cy: 0, r: 6, w: 1.5, fill: '#fff' }] },
+    toilet: { naam: 'Toilet', w: 40, d: 65, draw: (w, d) => [fr(-w / 2, -d / 2, w, 18), fe(0, -d / 2 + 18 + (d - 18) / 2, w / 2 - 2, (d - 18) / 2)] },
+    lavabo: { naam: 'Lavabo', w: 60, d: 45, draw: (w, d) => [fr(-w / 2, -d / 2, w, d), fe(0, 3, w / 2 - 8, d / 2 - 8), { t: 'c', cx: 0, cy: -d / 2 + 6, r: 2.5, w: 1.5 }] },
+    trap: { naam: 'Trap', w: 90, d: 300, draw: (w, d) => { const a = [fr(-w / 2, -d / 2, w, d)], n = Math.max(2, Math.round(d / 25)); for (let i = 1; i < n; i++) a.push(fl(-w / 2, -d / 2 + (i * d) / n, w / 2, -d / 2 + (i * d) / n)); a.push(fl(0, d / 2 - 12, 0, -d / 2 + 14), fl(0, -d / 2 + 14, -10, -d / 2 + 30), fl(0, -d / 2 + 14, 10, -d / 2 + 30)); return a; } },
+  });
+  EDS.furnPrims = (kind, w, d) => { const F = FURN[kind]; return F ? F.draw(w || F.w, d || F.d) : []; };
 
   function itemGeo(plan, it, project) {
     project = project || EDS.state.project;
@@ -41,8 +76,16 @@
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     const ext = (x, y, m) => { m = m || 0; x1 = Math.min(x1, x - m); y1 = Math.min(y1, y - m); x2 = Math.max(x2, x + m); y2 = Math.max(y2, y + m); };
     if (plan.bg) { const b = plan.bg; out.push({ t: 'img', x: b.x, y: b.y, w: b.w, h: b.h, href: b.src, op: b.op }); ext(b.x, b.y); ext(b.x + b.w, b.y + b.h); }
-    plan.walls.forEach((w) => { out.push(L(w.x1, w.y1, w.x2, w.y2, { w: WALL, cap: 'square', c: '#1d1d1d' })); ext(w.x1, w.y1, HALF); ext(w.x2, w.y2, HALF); });
-    plan.openings.forEach((o) => { out.push({ t: 'g', tx: o.x, ty: o.y, rot: o.rot, items: openingPrims(o) }); ext(o.x, o.y, (o.w || 90)); });
+    plan.walls.forEach((w) => {
+      if (isWall(w)) out.push(L(w.x1, w.y1, w.x2, w.y2, { w: wd(w), cap: 'square', c: '#1d1d1d' }));
+      else if (w.kind === 'maat') {
+        const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len = Math.hypot(dx, dy) || 1, nx = (-dy / len) * 9, ny = (dx / len) * 9;
+        out.push(L(w.x1, w.y1, w.x2, w.y2, { w: 1.5, c: '#333' }), L(w.x1 - nx, w.y1 - ny, w.x1 + nx, w.y1 + ny, { w: 1.5, c: '#333' }), L(w.x2 - nx, w.y2 - ny, w.x2 + nx, w.y2 + ny, { w: 1.5, c: '#333' }));
+      } else out.push(L(w.x1, w.y1, w.x2, w.y2, { w: 2.5, c: '#333', dash: w.kind === 'stip' ? '12 9' : 0 }));
+      ext(w.x1, w.y1, wd(w) / 2); ext(w.x2, w.y2, wd(w) / 2);
+    });
+    plan.openings.forEach((o) => { const nw = nearestWall(plan, o.x, o.y); out.push({ t: 'g', tx: o.x, ty: o.y, rot: o.rot, items: openingPrims(o, nw && nw.d < 4 ? wd(nw.w) : WALL) }); ext(o.x, o.y, (o.w || 90)); });
+    (plan.furn || []).forEach((u) => { out.push({ t: 'g', tx: u.x, ty: u.y, rot: u.rot || 0, items: EDS.furnPrims(u.kind, u.w, u.d).map((q) => Object.assign({ c: '#444' }, q)) }); ext(u.x, u.y, Math.hypot(u.w, u.d) / 2); });
     const byId = {};
     plan.items.forEach((i) => (byId[i.id] = i));
     plan.links.forEach((l) => {
@@ -71,10 +114,32 @@
     return { prims: out, bounds: empty ? { x1: 0, y1: 0, x2: 1000, y2: 700 } : { x1, y1, x2, y2 }, empty };
   };
 
+  /* Maten: lengte bij elke muur (als maten aan staat) en bij elke maatlijn. size = teksthoogte in cm op het plan. */
+  EDS.planDims = function (plan, size, maten, minLen) {
+    const out = [], pts = [];
+    plan.walls.forEach((w) => { if (isWall(w)) pts.push([w.x1, w.y1], [w.x2, w.y2]); });
+    const cx = pts.reduce((s, q) => s + q[0], 0) / (pts.length || 1), cy = pts.reduce((s, q) => s + q[1], 0) / (pts.length || 1);
+    plan.walls.forEach((w) => {
+      const real = isWall(w);
+      if (real ? !maten : w.kind !== 'maat') return;
+      const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len = Math.hypot(dx, dy);
+      if (len < (real ? Math.max(40, minLen || 0) : 5)) return;
+      let nx = -dy / len, ny = dx / len;
+      const mx = (w.x1 + w.x2) / 2, my = (w.y1 + w.y2) / 2;
+      if (real ? nx * (mx - cx) + ny * (my - cy) < 0 : ny > 0 || (ny === 0 && nx > 0)) { nx = -nx; ny = -ny; }
+      const off = wd(w) / 2 + size * 0.85, s = mtr(len) + (real ? '' : ' m'), tw = EDS.tw(s, size, 1);
+      let a = deg(Math.atan2(dy, dx));
+      if (a > 90) a -= 180; else if (a <= -90) a += 180;
+      out.push({ t: 'g', tx: mx + nx * off, ty: my + ny * off, rot: a, items: [EDS.RECT(-tw / 2 - size * 0.25, -size * 0.62, tw + size * 0.5, size * 1.24, { fill: '#fff', nostroke: 1 }), T(0, size * 0.35, s, { anchor: 'middle', size, bold: 1, c: real ? '#3a4a5c' : '#222' })] });
+    });
+    return out;
+  };
+
   /* ---------- geometrie ---------- */
-  function nearestWall(plan, x, y) {
+  function nearestWall(plan, x, y, all) {
     let best = null;
     plan.walls.forEach((w) => {
+      if (!all && !isWall(w)) return;
       const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len2 = dx * dx + dy * dy;
       if (!len2) return;
       let t = ((x - w.x1) * dx + (y - w.y1) * dy) / len2;
@@ -89,12 +154,19 @@
     if (!nw || nw.d > (max || 32)) return null;
     let nx = -nw.dy / nw.len, ny = nw.dx / nw.len;
     if ((x - nw.px) * nx + (y - nw.py) * ny < 0) { nx = -nx; ny = -ny; }
+    const HALF = wd(nw.w) / 2;
     return { x: Math.round((nw.px + nx * HALF) * 10) / 10, y: Math.round((nw.py + ny * HALF) * 10) / 10, rot: Math.round(deg(Math.atan2(ny, nx))), wall: nw };
   }
 
   /* ---------- editor ---------- */
   const PS = (EDS.planState = { tool: 'select', placing: null, sel: null, chain: null, linkA: null, calib: null, view: {}, drag: null });
-  let host = null, svg = null, world = null, content = null, overlay = null;
+  let host = null, svg = null, world = null, content = null, overlay = null, dims = null, legend = null, live = '';
+  /* tekengereedschap: lijnen (klik-klik) en openingen (klik op muur) */
+  const LINE_TOOLS = { muur: { kind: 'muur', d: 14, chain: 1, naam: 'Muur' }, wand: { kind: 'muur', d: 7, chain: 1, naam: 'Dunne wand' }, lijn: { kind: 'lijn', chain: 1, naam: 'Lijn' }, stip: { kind: 'stip', chain: 1, naam: 'Stippellijn' }, maat: { kind: 'maat', naam: 'Maatlijn' } };
+  const OPEN_TOOLS = { deur: { type: 'deur', w: 90 }, deur2: { type: 'deur', soort: 'dubbel', w: 140 }, schuif: { type: 'deur', soort: 'schuif', w: 90 }, doorgang: { type: 'doorgang', w: 90 }, raam: { type: 'raam', w: 120 } };
+  const WALL_NAME = (w) => isWall(w) ? (wd(w) < 10 ? 'Dunne wand' : 'Muur') : w.kind === 'maat' ? 'Maatlijn' : w.kind === 'stip' ? 'Stippellijn' : 'Lijn';
+  EDS.wallName = WALL_NAME; EDS.isWall = isWall;
+  const pill = (x, y, s, px) => { const fs = 12.5 * px, tw = EDS.tw(s, fs, 1) + 10 * px; return `<rect x="${x - tw / 2}" y="${y - fs * 0.95}" width="${tw}" height="${fs * 1.5}" rx="${4 * px}" fill="#0b63ce"/><text x="${x}" y="${y + fs * 0.12}" text-anchor="middle" font-size="${fs}" font-weight="bold" fill="#fff">${EDS.esc(s)}</text>`; };
 
   const S = () => EDS.state;
   const curPlan = () => { const p = S().project; return p.plans.find((x) => x.id === S().planId) || p.plans[0]; };
@@ -118,7 +190,7 @@
   function selGeo() {
     const pl = curPlan(), s = PS.sel;
     if (!s) return null;
-    const arr = { item: pl.items, wall: pl.walls, open: pl.openings, text: pl.texts }[s.type];
+    const arr = { item: pl.items, wall: pl.walls, open: pl.openings, text: pl.texts, furn: pl.furn || [] }[s.type];
     const o = arr && arr.find((x) => x.id === s.id);
     return o ? { o, arr } : null;
   }
@@ -131,16 +203,37 @@
       const o = sg.o, c = 'var(--sel)';
       if (PS.sel.type === 'item') { const g = itemGeo(pl, o); parts.push(`<circle cx="${g.cx}" cy="${g.cy}" r="${g.r + 4}" fill="var(--sel-fill)" stroke="${c}" stroke-width="${1.5 * px}"/>`); }
       if (PS.sel.type === 'wall') {
-        parts.push(`<line x1="${o.x1}" y1="${o.y1}" x2="${o.x2}" y2="${o.y2}" stroke="${c}" stroke-width="${WALL + 6 * px}" opacity=".35" stroke-linecap="square"/>`);
+        parts.push(`<line x1="${o.x1}" y1="${o.y1}" x2="${o.x2}" y2="${o.y2}" stroke="${c}" stroke-width="${wd(o) + 6 * px}" opacity=".35" stroke-linecap="square"/>`);
         [[o.x1, o.y1], [o.x2, o.y2]].forEach(([hx, hy]) => parts.push(`<circle cx="${hx}" cy="${hy}" r="${6 * px}" fill="#fff" stroke="${c}" stroke-width="${2 * px}"/>`));
       }
       if (PS.sel.type === 'open') parts.push(`<circle cx="${o.x}" cy="${o.y}" r="${(o.w || 90) / 2 + 6}" fill="var(--sel-fill)" stroke="${c}" stroke-width="${1.5 * px}"/>`);
+      if (PS.sel.type === 'furn') parts.push(`<g transform="translate(${o.x} ${o.y}) rotate(${o.rot || 0})"><rect x="${-o.w / 2 - 5}" y="${-o.d / 2 - 5}" width="${o.w + 10}" height="${o.d + 10}" fill="var(--sel-fill)" stroke="${c}" stroke-width="${1.5 * px}"/></g>`);
       if (PS.sel.type === 'text') { const w = EDS.tw(o.s, o.size || 24) + 14, h = (o.size || 24) * 1.4; parts.push(`<rect x="${o.x - w / 2}" y="${o.y - h * 0.78}" width="${w}" height="${h}" fill="var(--sel-fill)" stroke="${c}" stroke-width="${1.5 * px}"/>`); }
     }
     if (PS.linkA) { const a = pl.items.find((i) => i.id === PS.linkA); if (a) { const g = itemGeo(pl, a); parts.push(`<circle cx="${g.cx}" cy="${g.cy}" r="${g.r + 4}" fill="none" stroke="var(--ok)" stroke-width="${2 * px}"/>`); } }
     if (PS.calib && PS.calib.length) PS.calib.forEach((c) => parts.push(`<circle cx="${c.x}" cy="${c.y}" r="${5 * px}" fill="var(--err)"/>`));
     if (preview) parts.push(preview);
     overlay.innerHTML = parts.join('');
+    drawLegend();
+  }
+  function drawDims() {
+    const pl = curPlan(), z = view().z;
+    dims.innerHTML = EDS.svgPrims(EDS.planDims(pl, 11.5 / z, pl.maten !== false, 46 / z));
+  }
+  /* kader rechtsonder: maat van wat je tekent of selecteert + schaalbalk */
+  function drawLegend() {
+    if (!legend) return;
+    const z = view().z, sg = selGeo();
+    let L0 = 10;
+    [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].forEach((c) => { if (c * z <= 120) L0 = c; });
+    let info = live;
+    if (!info && sg) {
+      const o = sg.o, t = PS.sel.type;
+      if (t === 'wall') info = `${WALL_NAME(o)}: ${mtr(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))} m`;
+      else if (t === 'open') info = `${OPEN_NAME(o)}: ${Math.round(o.w)} cm breed`;
+      else if (t === 'furn') info = `${FURN[o.kind].naam}: ${Math.round(o.w)} × ${Math.round(o.d)} cm`;
+    }
+    legend.innerHTML = `<div class="pl-live">${info ? EDS.esc(info) : '<span>Maten</span>'}</div><div class="pl-scale"><i style="width:${Math.round(L0 * z)}px"></i><b>${L0 >= 100 ? L0 / 100 + ' m' : L0 + ' cm'}</b></div><div class="pl-note">${PS.tool !== 'select' ? 'Rechtermuisknop of Esc = stoppen' : 'Raster: 10 cm per klik, 1 m per vak'}</div>`;
   }
 
   function redraw() {
@@ -148,6 +241,7 @@
     const pl = curPlan();
     content.innerHTML = EDS.svgPrims(EDS.planPrims(S().project, pl).prims);
     applyView();
+    drawDims();
     drawOverlay();
   }
 
@@ -162,9 +256,11 @@
     }
     for (let i = pl.items.length - 1; i >= 0; i--) { const g = itemGeo(pl, pl.items[i]); if (Math.hypot(x - g.cx, y - g.cy) < g.r + 3) return { type: 'item', id: pl.items[i].id }; }
     for (let i = pl.texts.length - 1; i >= 0; i--) { const t = pl.texts[i], w = EDS.tw(t.s, t.size || 24) / 2 + 8, h = (t.size || 24); if (Math.abs(x - t.x) < w && y > t.y - h && y < t.y + h * 0.4) return { type: 'text', id: t.id }; }
-    for (let i = pl.openings.length - 1; i >= 0; i--) { const o = pl.openings[i]; if (Math.hypot(x - o.x, y - o.y) < (o.w || 90) / 2) return { type: 'open', id: o.id }; }
-    const nw = nearestWall(pl, x, y);
-    if (nw && nw.d < HALF + tol) return { type: 'wall', id: nw.w.id };
+    for (let i = pl.openings.length - 1; i >= 0; i--) { const o = pl.openings[i], [lx, ly] = rot(x - o.x, y - o.y, -(o.rot || 0)), w2 = (o.w || 90) / 2; if (Math.abs(lx) < w2 && Math.abs(ly) < 24 + tol) return { type: 'open', id: o.id }; }
+    const fu = pl.furn || [];
+    for (let i = fu.length - 1; i >= 0; i--) { const u = fu[i], [lx, ly] = rot(x - u.x, y - u.y, -(u.rot || 0)); if (Math.abs(lx) < u.w / 2 + 2 && Math.abs(ly) < u.d / 2 + 2) return { type: 'furn', id: u.id }; }
+    const nw = nearestWall(pl, x, y, true);
+    if (nw && nw.d < wd(nw.w) / 2 + tol) return { type: 'wall', id: nw.w.id };
     return null;
   }
 
@@ -184,7 +280,7 @@
   function placeAt(w) {
     const pl = curPlan(), pc = PS.placing, proj = S().project;
     const node = pc.nodeId ? proj.nodes[pc.nodeId] : null;
-    const kind = node ? node.kind : pc.kind, props = node ? node.props : {};
+    const kind = node ? node.kind : pc.kind, props = node ? node.props : pc.props || {};
     const Sy = EDS.planSymbol(kind, props);
     let pos = { x: snap(w.x, 5), y: snap(w.y, 5), rot: 0 };
     if (Sy.wall) { const sw = snapToWall(pl, w.x, w.y); if (sw) pos = sw; }
@@ -220,32 +316,43 @@
     switch (PS.tool) {
       case 'place': {
         const { kind, pos, node } = placeAt(w);
-        const it = { id: EDS.uid(), nodeId: node ? node.id : null, kind, props: node ? undefined : {}, x: pos.x, y: pos.y, rot: pos.rot, tekst: PS.placing.tekst || '' };
+        const it = { id: EDS.uid(), nodeId: node ? node.id : null, kind, props: node ? undefined : Object.assign({}, PS.placing.props), x: pos.x, y: pos.y, rot: pos.rot, tekst: PS.placing.tekst || '' };
         if (node) { proj.plans.forEach((q) => { const old = q.items.filter((i) => i.nodeId === node.id).map((i) => i.id); q.items = q.items.filter((i) => i.nodeId !== node.id); q.links = q.links.filter((l) => !old.includes(l.a) && !old.includes(l.b)); }); }
         pl.items.push(it);
         if (node) { const nx = nextUnplaced(node.id); if (nx) PS.placing = { nodeId: nx }; else { PS.tool = 'select'; PS.placing = null; PS.sel = { type: 'item', id: it.id }; } }
         EDS.commit();
         return;
       }
-      case 'muur': {
-        const pt = wallPoint(pl, w.x, w.y, PS.chain);
+      case 'muur': case 'wand': case 'lijn': case 'stip': case 'maat': {
+        const lt = LINE_TOOLS[PS.tool], pt = wallPoint(pl, w.x, w.y, PS.chain);
         if (PS.chain) {
           if (pt.x !== PS.chain.x || pt.y !== PS.chain.y) {
-            pl.walls.push({ id: EDS.uid(), x1: PS.chain.x, y1: PS.chain.y, x2: pt.x, y2: pt.y });
+            const nw = { id: EDS.uid(), x1: PS.chain.x, y1: PS.chain.y, x2: pt.x, y2: pt.y };
+            if (lt.kind !== 'muur') nw.kind = lt.kind; else if (lt.d !== WALL) nw.d = lt.d;
+            pl.walls.push(nw);
             const closed = PS.chain0 && pt.x === PS.chain0.x && pt.y === PS.chain0.y;
-            PS.chain = closed ? null : pt;
+            PS.chain = closed || !lt.chain ? null : pt;
+            live = '';
             EDS.commit();
-          } else { PS.chain = null; redraw(); }
+          } else { PS.chain = null; live = ''; redraw(); }
         } else { PS.chain = pt; PS.chain0 = pt; redraw(); }
         return;
       }
       case 'kamer': PS.drag = { kind: 'room', a: { x: snap(w.x, 10), y: snap(w.y, 10) } }; return;
-      case 'deur': case 'raam': {
-        const nw = nearestWall(pl, w.x, w.y);
-        if (!nw || nw.d > 60) { EDS.toast('Klik op een muur om een ' + PS.tool + ' te plaatsen'); return; }
-        const o = { id: EDS.uid(), type: PS.tool, x: nw.px, y: nw.py, rot: Math.round(deg(Math.atan2(nw.dy, nw.dx))), w: PS.tool === 'deur' ? 90 : 120, flip: false, mirror: false };
+      case 'deur': case 'deur2': case 'schuif': case 'doorgang': case 'raam': {
+        const ot = OPEN_TOOLS[PS.tool], nw = nearestWall(pl, w.x, w.y);
+        if (!nw || nw.d > 60) { EDS.toast('Klik op een muur om dit te plaatsen'); return; }
+        const o = Object.assign({ id: EDS.uid(), x: nw.px, y: nw.py, rot: Math.round(deg(Math.atan2(nw.dy, nw.dx))), flip: false, mirror: false }, ot);
         if (o.type === 'deur') { const side = (w.x - nw.px) * -nw.dy + (w.y - nw.py) * nw.dx; o.flip = side > 0; }
         pl.openings.push(o); PS.sel = { type: 'open', id: o.id };
+        EDS.commit();
+        return;
+      }
+      case 'furn': {
+        const F = FURN[PS.placing.furn];
+        const u = { id: EDS.uid(), kind: PS.placing.furn, x: snap(w.x, 5), y: snap(w.y, 5), rot: 0, w: F.w, d: F.d };
+        (pl.furn = pl.furn || []).push(u);
+        PS.sel = { type: 'furn', id: u.id }; PS.tool = 'select'; PS.placing = null;
         EDS.commit();
         return;
       }
@@ -298,7 +405,9 @@
     if (d && d.kind === 'room') {
       const b = { x: snap(w.x, 10), y: snap(w.y, 10) }; d.b = b;
       const x = Math.min(d.a.x, b.x), y = Math.min(d.a.y, b.y), ww = Math.abs(b.x - d.a.x), hh = Math.abs(b.y - d.a.y);
-      drawOverlay(`<rect x="${x}" y="${y}" width="${ww}" height="${hh}" fill="var(--sel-fill)" stroke="var(--sel)" stroke-width="${WALL}" opacity=".6"/><text x="${x + ww / 2}" y="${y + hh / 2}" text-anchor="middle" font-size="${14 / v.z}" fill="var(--sel)">${(ww / 100).toFixed(2)} × ${(hh / 100).toFixed(2)} m</text>`);
+      const q = 1 / v.z;
+      live = `Kamer: ${mtr(ww)} × ${mtr(hh)} m (${((ww * hh) / 10000).toFixed(1).replace('.', ',')} m²)`;
+      drawOverlay(`<rect x="${x}" y="${y}" width="${ww}" height="${hh}" fill="var(--sel-fill)" stroke="var(--sel)" stroke-width="${WALL}" opacity=".6"/>` + (ww > 0 && hh > 0 ? pill(x + ww / 2, y - 16 * q, mtr(ww) + ' m', q) + pill(x - 34 * q, y + hh / 2, mtr(hh) + ' m', q) : ''));
       return;
     }
     if (d && d.kind === 'move') {
@@ -312,12 +421,12 @@
         const Sy = EDS.planSymbol(o.kind, itemProps(o));
         const sw = Sy.wall ? snapToWall(pl, d.orig.x + dx, d.orig.y + dy) : null;
         if (sw) { o.x = sw.x; o.y = sw.y; o.rot = sw.rot; } else { o.x = snap(d.orig.x + dx, 5); o.y = snap(d.orig.y + dy, 5); }
-      } else if (t === 'text') { o.x = snap(d.orig.x + dx, 5); o.y = snap(d.orig.y + dy, 5); }
+      } else if (t === 'text' || t === 'furn') { o.x = snap(d.orig.x + dx, 5); o.y = snap(d.orig.y + dy, 5); }
       else if (t === 'open') {
         const nw = nearestWall(pl, w.x, w.y);
         if (nw && nw.d < 80) { o.x = nw.px; o.y = nw.py; o.rot = Math.round(deg(Math.atan2(nw.dy, nw.dx))); }
       } else if (t === 'wall') {
-        if (d.end) { const other = d.end === 1 ? { x: o.x2, y: o.y2 } : { x: o.x1, y: o.y1 }; const pt = wallPoint({ walls: pl.walls.filter((q) => q.id !== o.id) }, w.x, w.y, other); if (d.end === 1) { o.x1 = pt.x; o.y1 = pt.y; } else { o.x2 = pt.x; o.y2 = pt.y; } }
+        if (d.end) { const other = d.end === 1 ? { x: o.x2, y: o.y2 } : { x: o.x1, y: o.y1 }; const pt = wallPoint({ walls: pl.walls.filter((q) => q.id !== o.id) }, w.x, w.y, other); if (d.end === 1) { o.x1 = pt.x; o.y1 = pt.y; } else { o.x2 = pt.x; o.y2 = pt.y; } const mx = (o.x1 + o.x2) / 2, my = (o.y1 + o.y2) / 2; redraw(); drawOverlay(pill(mx, my - 20 / v.z, mtr(Math.hypot(o.x2 - o.x1, o.y2 - o.y1)) + ' m', 1 / v.z)); return; }
         else { const sx = snap(dx, 10), sy = snap(dy, 10); o.x1 = d.orig.x1 + sx; o.y1 = d.orig.y1 + sy; o.x2 = d.orig.x2 + sx; o.y2 = d.orig.y2 + sy; }
       }
       redraw();
@@ -325,19 +434,29 @@
     }
     // voorvertoning van het actieve gereedschap
     const px = 1 / v.z;
-    if (PS.tool === 'muur') {
-      const pt = wallPoint(pl, w.x, w.y, PS.chain);
+    if (LINE_TOOLS[PS.tool]) {
+      const lt = LINE_TOOLS[PS.tool], pt = wallPoint(pl, w.x, w.y, PS.chain);
       let s = `<circle cx="${pt.x}" cy="${pt.y}" r="${5 * px}" fill="var(--sel)"/>`;
-      if (PS.chain) { const len = Math.hypot(pt.x - PS.chain.x, pt.y - PS.chain.y); s += `<line x1="${PS.chain.x}" y1="${PS.chain.y}" x2="${pt.x}" y2="${pt.y}" stroke="var(--sel)" stroke-width="${WALL}" opacity=".5" stroke-linecap="square"/><text x="${(pt.x + PS.chain.x) / 2}" y="${(pt.y + PS.chain.y) / 2 - 14 * px}" text-anchor="middle" font-size="${14 * px}" font-weight="bold" fill="var(--sel)">${(len / 100).toFixed(2)} m</text>`; }
+      live = '';
+      if (PS.chain) {
+        const len = Math.hypot(pt.x - PS.chain.x, pt.y - PS.chain.y), dx = pt.x - PS.chain.x, dy = pt.y - PS.chain.y;
+        const lw = lt.kind === 'muur' ? lt.d : 3 * px;
+        s += `<line x1="${PS.chain.x}" y1="${PS.chain.y}" x2="${pt.x}" y2="${pt.y}" stroke="var(--sel)" stroke-width="${lw}" opacity=".5" stroke-linecap="square"/>`;
+        if (len > 0) { const horiz = Math.abs(dx) >= Math.abs(dy); s += pill((pt.x + PS.chain.x) / 2 + (horiz ? 0 : 38 * px), (pt.y + PS.chain.y) / 2 - (horiz ? lw / 2 + 16 * px : 0), mtr(len) + ' m', px); }
+        live = `${lt.naam}: ${mtr(len)} m`;
+      }
       drawOverlay(s);
+    } else if (PS.tool === 'furn' && PS.placing) {
+      const F = FURN[PS.placing.furn];
+      drawOverlay(EDS.svgPrims([{ t: 'g', tx: snap(w.x, 5), ty: snap(w.y, 5), items: F.draw(F.w, F.d) }], { ink: '#0b63ce' }));
     } else if (PS.tool === 'place' && PS.placing) {
       const { kind, pos, node } = placeAt(w);
-      const Sy = EDS.planSymbol(kind, node ? node.props : {}), sc = pl.sym || 1.5;
+      const Sy = EDS.planSymbol(kind, node ? node.props : PS.placing.props || {}), sc = pl.sym || 1.5;
       const inner = Sy.wall ? Sy.prims : [{ t: 'g', tx: -Sy.center, ty: 0, items: Sy.prims }];
       drawOverlay(EDS.svgPrims([{ t: 'g', tx: pos.x, ty: pos.y, rot: pos.rot, sc, items: inner }], { ink: '#0b63ce' }));
-    } else if (PS.tool === 'deur' || PS.tool === 'raam') {
+    } else if (OPEN_TOOLS[PS.tool]) {
       const nw = nearestWall(pl, w.x, w.y);
-      if (nw && nw.d < 60) { const o = { type: PS.tool, w: PS.tool === 'deur' ? 90 : 120, flip: (w.x - nw.px) * -nw.dy + (w.y - nw.py) * nw.dx > 0 }; drawOverlay(EDS.svgPrims([{ t: 'g', tx: nw.px, ty: nw.py, rot: deg(Math.atan2(nw.dy, nw.dx)), items: openingPrims(o) }], { ink: '#0b63ce' })); }
+      if (nw && nw.d < 60) { const o = Object.assign({ flip: (w.x - nw.px) * -nw.dy + (w.y - nw.py) * nw.dx > 0 }, OPEN_TOOLS[PS.tool]); drawOverlay(EDS.svgPrims([{ t: 'g', tx: nw.px, ty: nw.py, rot: deg(Math.atan2(nw.dy, nw.dx)), items: openingPrims(o, wd(nw.w)) }], { ink: '#0b63ce' })); }
       else drawOverlay();
     }
   }
@@ -347,6 +466,7 @@
     PS.drag = null;
     svg.classList.remove('panning');
     if (!d) return;
+    live = '';
     const pl = curPlan();
     if (d.kind === 'room' && d.b) {
       const x1 = Math.min(d.a.x, d.b.x), y1 = Math.min(d.a.y, d.b.y), x2 = Math.max(d.a.x, d.b.x), y2 = Math.max(d.a.y, d.b.y);
@@ -365,7 +485,27 @@
     const v = view(), r = svg.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     const f = Math.exp(-e.deltaY * 0.0015), z = Math.max(0.08, Math.min(4, v.z * f));
     v.px = mx - ((mx - v.px) / v.z) * z; v.py = my - ((my - v.py) / v.z) * z; v.z = z;
-    applyView(); drawOverlay();
+    applyView(); drawDims(); drawOverlay();
+  }
+
+  /* rechtermuisknop: tekenen stoppen, of een keuzemenu op het aangeklikte element */
+  function onContext(e) {
+    e.preventDefault();
+    if (PS.drag) return;
+    if (PS.tool !== 'select' || PS.chain) { live = ''; EDS.plan.setTool('select'); return; }
+    const w = toWorld(e), h = hitTest(w.x, w.y);
+    if (!h) return;
+    if (!PS.sel || PS.sel.id !== h.id) { PS.sel = { type: h.type, id: h.id }; EDS.refresh(); }
+    const sg = selGeo(), o = sg.o, t = h.type, P_ = EDS.plan;
+    EDS.ctxMenu(e.clientX, e.clientY, [
+      (t === 'item' || t === 'furn') && { label: 'Draaien 90°', key: 'R', run: () => P_.rotate(90) },
+      t === 'open' && o.type === 'deur' && { label: 'Andere kant open', run: () => { o.flip = !o.flip; EDS.commit(); } },
+      t === 'open' && o.type === 'deur' && o.soort !== 'dubbel' && { label: 'Scharnier wisselen', run: () => { o.mirror = !o.mirror; EDS.commit(); } },
+      !(t === 'item' && o.nodeId) && { label: 'Dupliceren', key: 'Ctrl+D', run: () => P_.dup() },
+      t === 'item' && o.nodeId && { label: 'Toon in eendraadschema', run: () => EDS.showInSchema(o.nodeId) },
+      '-',
+      { label: t === 'item' ? 'Van plan halen' : 'Verwijderen', key: 'Del', danger: 1, run: () => P_.del() },
+    ]);
   }
 
   function itemProps(it) { const n = it.nodeId ? S().project.nodes[it.nodeId] : null; return n ? n.props : it.props || {}; }
@@ -389,15 +529,16 @@
         <defs><pattern id="pgrid" width="100" height="100" patternUnits="userSpaceOnUse">
           <path d="M50,0 V100 M0,50 H100" stroke="var(--grid)" stroke-width="1" fill="none"/>
           <path d="M100,0 V100 H0" stroke="var(--grid-strong)" stroke-width="2" fill="none"/></pattern></defs>
-        <g class="world"><rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#pgrid)"/><g class="content"></g><g class="overlay"></g></g></svg>`;
-      svg = el.querySelector('svg'); world = svg.querySelector('.world'); content = svg.querySelector('.content'); overlay = svg.querySelector('.overlay');
+        <g class="world"><rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#pgrid)"/><g class="content"></g><g class="dims"></g><g class="overlay"></g></g></svg><div class="plan-legend" aria-hidden="true"></div>`;
+      svg = el.querySelector('svg'); world = svg.querySelector('.world'); content = svg.querySelector('.content'); overlay = svg.querySelector('.overlay'); dims = svg.querySelector('.dims'); legend = el.querySelector('.plan-legend');
+      svg.addEventListener('contextmenu', onContext);
       svg.addEventListener('pointerdown', onDown);
       svg.addEventListener('pointermove', onMove);
       svg.addEventListener('pointerup', onUp);
       svg.addEventListener('pointercancel', onUp);
       svg.addEventListener('wheel', onWheel, { passive: false });
-      svg.addEventListener('dblclick', () => { if (PS.tool === 'muur') { PS.chain = null; redraw(); } });
-      svg.addEventListener('pointerleave', () => { if (!PS.drag) drawOverlay(); });
+      svg.addEventListener('dblclick', () => { if (LINE_TOOLS[PS.tool]) { PS.chain = null; live = ''; redraw(); } });
+      svg.addEventListener('pointerleave', () => { if (!PS.drag) { live = ''; drawOverlay(); } });
     },
     redraw() {
       if (!svg) return;
@@ -406,32 +547,48 @@
       if (view().fresh && svg.getBoundingClientRect().width > 50) fitView();
     },
     fit: () => fitView(),
-    zoom(f) { const v = view(), r = svg.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2, z = Math.max(0.08, Math.min(4, v.z * f)); v.px = mx - ((mx - v.px) / v.z) * z; v.py = my - ((my - v.py) / v.z) * z; v.z = z; applyView(); drawOverlay(); },
-    setTool(t, placing) { PS.tool = t; PS.placing = placing || null; PS.chain = null; PS.linkA = null; PS.calib = null; if (t !== 'select') PS.sel = null; EDS.refresh(); },
-    cancel() { if (PS.tool !== 'select' || PS.chain) { if (PS.tool === 'muur' && PS.chain) { PS.chain = null; redraw(); return true; } this.setTool('select'); return true; } if (PS.sel) { PS.sel = null; EDS.refresh(); return true; } return false; },
+    zoom(f) { const v = view(), r = svg.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2, z = Math.max(0.08, Math.min(4, v.z * f)); v.px = mx - ((mx - v.px) / v.z) * z; v.py = my - ((my - v.py) / v.z) * z; v.z = z; applyView(); drawDims(); drawOverlay(); },
+    setTool(t, placing) { PS.tool = t; PS.placing = placing || null; PS.chain = null; PS.linkA = null; PS.calib = null; live = ''; if (t !== 'select') PS.sel = null; EDS.refresh(); },
+    cancel() { live = ''; if (PS.tool !== 'select' || PS.chain) { if (LINE_TOOLS[PS.tool] && PS.chain) { PS.chain = null; redraw(); return true; } this.setTool('select'); return true; } if (PS.sel) { PS.sel = null; EDS.refresh(); return true; } return false; },
+    dup() {
+      const sg = selGeo();
+      if (!sg) return false;
+      const t = PS.sel.type, pl = curPlan();
+      if (t === 'item' && sg.o.nodeId) { EDS.toast('Een element uit het eendraadschema staat maar één keer op het plan. Dupliceer het in het eendraadschema.'); return false; }
+      const c = JSON.parse(JSON.stringify(sg.o));
+      c.id = EDS.uid();
+      if (t === 'wall') { c.x1 += 30; c.y1 += 30; c.x2 += 30; c.y2 += 30; } else if (t !== 'open') { c.x += 30; c.y += 30; } else { const a = rad(c.rot || 0); c.x += Math.cos(a) * (c.w + 20); c.y += Math.sin(a) * (c.w + 20); }
+      const key = { item: 'items', wall: 'walls', open: 'openings', text: 'texts', furn: 'furn' }[t];
+      (pl[key] = pl[key] || []).push(c);
+      PS.sel = { type: t, id: c.id }; EDS.commit();
+      return true;
+    },
     del() {
       const sg = selGeo();
       if (!sg) return false;
       const pl = curPlan(), id = sg.o.id;
-      const key = { item: 'items', wall: 'walls', open: 'openings', text: 'texts' }[PS.sel.type];
-      pl[key] = pl[key].filter((x) => x.id !== id);
+      const key = { item: 'items', wall: 'walls', open: 'openings', text: 'texts', furn: 'furn' }[PS.sel.type];
+      pl[key] = (pl[key] || []).filter((x) => x.id !== id);
       if (PS.sel.type === 'item') pl.links = pl.links.filter((l) => l.a !== id && l.b !== id);
       PS.sel = null; EDS.commit();
       return true;
     },
-    rotate(d) { const sg = selGeo(); if (!sg || PS.sel.type !== 'item') return false; sg.o.rot = (((sg.o.rot || 0) + d) % 360 + 360) % 360; EDS.commit(); return true; },
+    rotate(d) { const sg = selGeo(); if (!sg || (PS.sel.type !== 'item' && PS.sel.type !== 'furn')) return false; sg.o.rot = (((sg.o.rot || 0) + d) % 360 + 360) % 360; EDS.commit(); return true; },
     curPlan, itemProps,
     hint() {
       switch (PS.tool) {
-        case 'muur': return PS.chain ? 'Klik voor het volgende hoekpunt. Dubbelklik of Esc om de muur te beëindigen.' : 'Muur: klik op het beginpunt. Punten plakken aan het raster (10 cm) en aan bestaande hoeken.';
+        case 'muur': case 'wand': case 'lijn': case 'stip': return PS.chain ? 'Klik voor het volgende hoekpunt. De lengte staat bij de lijn. Rechtermuisknop = stoppen.' : `${LINE_TOOLS[PS.tool].naam}: klik op het beginpunt. Punten plakken aan het raster (10 cm) en aan bestaande hoeken. Rechtermuisknop = stoppen.`;
+        case 'maat': return PS.chain ? 'Klik op het eindpunt van de maatlijn.' : 'Maatlijn: klik op het beginpunt en daarna op het eindpunt. De afstand komt erbij te staan.';
+        case 'deur2': case 'schuif': case 'doorgang': return 'Klik op een muur om dit te plaatsen. Rechtermuisknop = stoppen.';
+        case 'furn': return `${FURN[PS.placing.furn].naam}: klik op het plan. Daarna kan je draaien (R) en de afmetingen rechts aanpassen.`;
         case 'kamer': return 'Kamer: sleep een rechthoek. Er komen vier muren en een naam die je meteen kan aanpassen.';
         case 'deur': return 'Deur: klik op een muur. De deur draait open naar de kant waar je klikt.';
         case 'raam': return 'Raam: klik op een muur.';
         case 'tekst': return 'Tekst: klik waar de tekst moet komen.';
         case 'link': return PS.linkA ? 'Klik nu op het lichtpunt dat bij deze schakelaar hoort.' : 'Verbinding: klik op een schakelaar en daarna op het lichtpunt. Nog eens klikken verwijdert de verbinding.';
         case 'kalibreer': return 'Klik twee punten aan op het grondplan waarvan je de werkelijke afstand kent.';
-        case 'place': { const pc = PS.placing, pr = S().project; const lab = pc.nodeId ? EDS.computeLabels(pr).lab[pc.nodeId] : EDS.planName(pc.kind); return `${lab} plaatsen: klik op het plan. Dicht bij een muur plakt het symbool vanzelf tegen de muur. Esc = stoppen.`; }
-        default: return 'Klik op een element om het te selecteren en te verslepen. Sleep in het lege vlak om te schuiven, scroll om te zoomen. R = draaien, Delete = wissen.';
+        case 'place': { const pc = PS.placing, pr = S().project; const lab = pc.nodeId ? EDS.computeLabels(pr).lab[pc.nodeId] : EDS.planName(pc.kind, pc.props); return `${lab} plaatsen: klik op het plan. Dicht bij een muur plakt het symbool vanzelf tegen de muur. Rechtermuisknop of Esc = stoppen.`; }
+        default: return 'Klik op een element om het te selecteren en te verslepen. Rechtermuisknop = menu. Sleep in het lege vlak om te schuiven, scroll om te zoomen. R = draaien, Delete = wissen.';
       }
     },
   };

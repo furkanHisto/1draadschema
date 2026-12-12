@@ -6,7 +6,7 @@
   const esc = EDS.esc;
   const { L, T } = EDS.prim;
 
-  const S = (EDS.state = { project: null, tab: 'eendraad', tool: null, sel: null, zoom: 1, planId: null, undo: [], redo: [], snap: '', dirty: false, pdfOpt: { format: 'A4', legende: true }, reveal: false });
+  const S = (EDS.state = { project: null, tab: 'eendraad', tool: null, sel: null, zoom: 1, planId: null, undo: [], redo: [], snap: '', dirty: false, pdfOpt: { format: 'A4', legende: true, maten: true }, reveal: false, clip: null, open: {} });
   const PS = EDS.planState;
   let fileHandle = null, fileDirty = false;
 
@@ -84,6 +84,25 @@
     return v === 'ok' ? inp.value : null;
   };
   EDS.confirm = async (title, text, yes) => (await EDS.modal({ title, html: `<p>${esc(text)}</p>`, buttons: [{ label: 'Annuleren', v: '' }, { label: yes || 'OK', v: 'ok', cls: 'primary' }] })) === 'ok';
+
+  /* klein keuzemenu bij de muis. items: [{ label, key, danger, run }] of '-' als scheiding */
+  let ctxEl = null;
+  function closeCtx() { if (ctxEl) { ctxEl.remove(); ctxEl = null; } }
+  EDS.ctxMenu = function (x, y, items) {
+    closeCtx();
+    items = items.filter(Boolean);
+    if (!items.length) return;
+    const el = (ctxEl = document.createElement('div'));
+    el.className = 'ctx'; el.setAttribute('role', 'menu');
+    el.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : `<button role="menuitem" data-i="${i}"${it.danger ? ' class="danger"' : ''}><span>${esc(it.label)}</span>${it.key ? `<kbd>${esc(it.key)}</kbd>` : ''}</button>`).join('');
+    document.body.appendChild(el);
+    const r = el.getBoundingClientRect();
+    el.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 6)) + 'px';
+    el.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 6)) + 'px';
+    el.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const it = items[+b.dataset.i]; closeCtx(); it.run(); });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  };
+  EDS.closeCtx = closeCtx;
 
   /* ---------- bestanden opslaan ---------- */
   const dlCap = window.claude && window.claude.use ? window.claude.use('downloads').catch(() => null) : null;
@@ -188,7 +207,17 @@
   /* Koppelt een formulier: set(k, v, el) past het model aan. Tijdens typen wordt enkel de tekening ververst. */
   function bindForm(root, set) {
     root.addEventListener('input', (e) => { const el = e.target; if (!el.dataset.k || el.tagName === 'SELECT' || el.type === 'checkbox') return; set(el.dataset.k, fieldVal(el), el); touch(); });
-    root.addEventListener('change', (e) => { const el = e.target; if (!el.dataset.k) return; set(el.dataset.k, fieldVal(el), el); S.dirty = true; EDS.commit(); });
+    // vastleggen gebeurt net na de wissel van veld, zodat het veld waar je naartoe klikt de focus houdt
+    root.addEventListener('change', (e) => { const el = e.target; if (!el.dataset.k) return; set(el.dataset.k, fieldVal(el), el); S.dirty = true; setTimeout(flush, 0); });
+  }
+  /* inhoud van een eigenschappenpaneel vervangen en de cursor in hetzelfde veld laten staan */
+  function setPanel(el, h) {
+    const a = document.activeElement, keep = a && a.dataset && a.dataset.k && el.contains(a) ? { k: a.dataset.k, o: a.dataset.o || '', s: null, e: null } : null;
+    if (keep) { try { keep.s = a.selectionStart; keep.e = a.selectionEnd; } catch (e) { /* bv. getalveld */ } }
+    el.innerHTML = h;
+    if (!keep) return;
+    const n = el.querySelector(`[data-k="${keep.k}"]${keep.o ? `[data-o="${keep.o}"]` : ':not([data-o])'}`);
+    if (n) { n.focus(); try { if (keep.s != null) n.setSelectionRange(keep.s, keep.e); } catch (e) { /* niets */ } }
   }
   EDS.focusField = function (k) { setTimeout(() => { const el = document.querySelector(`.view.on .inspector [data-k="${k}"]`); if (el) { el.focus(); if (el.select) el.select(); } }, 30); };
 
@@ -268,27 +297,41 @@
       TOOLS.map((g) => `<h3>${esc(g.g)}</h3><div class="tools">${g.items.map((t) => `<button class="tool" data-tool="${i++}" title="${esc(t.naam.replace('-', ''))}">${t.ic}<span>${esc(t.naam)}</span></button>`).join('')}</div>`).join('');
   }
   function syncPalette() {
-    const idx = S.tool ? FLAT.indexOf(S.tool) : -1;
+    const idx = S.tool ? (S.tool.clip ? -2 : FLAT.indexOf(S.tool)) : -1;
     $('pal-eendraad').querySelectorAll('.tool').forEach((b) => b.classList.toggle('on', +b.dataset.tool === idx));
   }
   const TOOLHINT = { diff: 'klik op een bord of differentieel', kring: 'klik op een differentieel, een bord of een bestaande kring', kabel: 'klik op een automaat of op een verbruiker (aftakking)', load: 'klik op een kabel, een automaat, een differentieel of een bestaand element', bord: 'klik op een kabel of een automaat' };
   function setHint(msg, cls) { const h = $('hint-eendraad'); h.className = 'hint' + (cls ? ' ' + cls : ''); h.innerHTML = msg; }
   function defaultHint() {
-    if (S.tool) setHint(`<b>${esc(S.tool.naam.replace('-', ''))}</b>: ${TOOLHINT[EDS.cls(S.tool.kind)]}. Het koppelt vanzelf op de juiste plaats. <kbd>Esc</kbd> = stoppen.`);
-    else setHint('Kies links een symbool en klik op het schema. Of klik een element aan om het aan te passen. <kbd>Delete</kbd> = wissen, <kbd>Ctrl</kbd>+<kbd>Z</kbd> = ongedaan maken.');
+    if (S.tool) setHint(`<b>${esc(S.tool.naam.replace('-', ''))}</b>: klik op een blauw bolletje, of ${TOOLHINT[EDS.cls(S.tool.kind)]}. <kbd>Rechtermuisknop</kbd> of <kbd>Esc</kbd> = stoppen.`);
+    else setHint('Kies links een symbool en klik op een blauw bolletje. Klik een element aan om het aan te passen, dubbelklik = hele kring. <kbd>Rechtermuisknop</kbd> = menu, <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> = kopiëren en plakken.');
   }
   let lay = null;
   function drawSchema() {
     lay = EDS.layoutSchema(S.project);
     const z = S.zoom, paper = $('schema-paper');
     paper.classList.toggle('armed', !!S.tool);
-    paper.innerHTML = `<svg width="${Math.round(lay.w * z)}" height="${Math.round(lay.h * z)}" viewBox="0 0 ${lay.w} ${lay.h}" role="img" aria-label="Eendraadschema">${EDS.svgPrims(lay.prims)}${lay.hits.map((h) => `<rect class="hit${h.id === S.sel ? ' sel' : ''}" data-id="${h.id}" x="${h.x}" y="${h.y}" width="${h.w}" height="${h.h}" rx="4"/>`).join('')}</svg>`;
+    const p = S.project, sub = S.sel && p.nodes[S.sel] ? new Set(EDS.subtree(p, S.sel)) : new Set();
+    let dots = '';
+    if (S.tool) {
+      const tc = EDS.cls(S.tool.kind);
+      Object.values(lay.anchors).forEach((a) => {
+        const c = EDS.cls(p.nodes[a.id].kind);
+        if (c === 'load' && tc !== 'kabel') return;
+        const plan = EDS.planAttach(p, S.tool, a.id);
+        if (!plan.ok || plan.mod || plan.via) return;
+        const stub = a.fx != null && (a.fx !== a.x || a.fy !== a.y) ? `<line x1="${a.fx}" y1="${a.fy}" x2="${a.x}" y2="${a.y}"/>` : '';
+        dots += `<g class="dot" data-id="${a.id}">${stub}<circle class="halo" cx="${a.x}" cy="${a.y}" r="11"/><circle class="pt" cx="${a.x}" cy="${a.y}" r="5"/></g>`;
+      });
+    }
+    paper.innerHTML = `<svg width="${Math.round(lay.w * z)}" height="${Math.round(lay.h * z)}" viewBox="0 0 ${lay.w} ${lay.h}" role="img" aria-label="Eendraadschema">${EDS.svgPrims(lay.prims)}${lay.hits.map((h) => `<rect class="hit${h.id === S.sel ? ' sel' : sub.has(h.id) ? ' sel2' : ''}" data-id="${h.id}" x="${h.x}" y="${h.y}" width="${h.w}" height="${h.h}" rx="4"/>`).join('')}${dots}</svg>`;
     if (S.reveal) { S.reveal = false; const r = paper.querySelector('.hit.sel'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   }
   function renderBarEendraad() {
     $('bar-eendraad').innerHTML = `<button class="chip" data-z="-">−</button><span style="min-width:44px;text-align:center;font-variant-numeric:tabular-nums">${Math.round(S.zoom * 100)}%</span><button class="chip" data-z="+">+</button><button class="chip" data-z="fit">Passend</button><span class="sep"></span>` +
-      (S.tool ? `<span class="armed">${S.tool.ic.replace('<svg ', '<svg style="width:44px;height:24px" ')} ${esc(S.tool.naam.replace('-', ''))}</span><button class="chip" data-z="stop">Stoppen (Esc)</button>` : `<span style="color:var(--muted)">${lay ? lay.info.kringen.length : 0} kringen · ${lay ? lay.info.kringen.reduce((s, k) => s + k.loads.length, 0) : 0} punten</span>`);
+      (S.tool ? `<span class="armed">${(S.tool.ic || CLIP_IC).replace('<svg ', '<svg style="width:44px;height:24px" ')} ${esc(S.tool.naam.replace('-', ''))}</span><button class="chip" data-z="stop">Stoppen (Esc of rechtermuisknop)</button>` : `<span style="color:var(--muted)">${lay ? lay.info.kringen.length : 0} kringen · ${lay ? lay.info.kringen.reduce((s, k) => s + k.loads.length, 0) : 0} punten</span>`);
   }
+  const CLIP_IC = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7,4 H5 V17 H15 V4 H13 M7,3 H13 V6 H7 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
   function nodeTitle(n) {
     const lab = lay.info.lab[n.id], c = EDS.cls(n.kind);
     if (c === 'load') return [`${lab} · ${EDS.loadName(n.kind, n.props)}`, 'Verbruiker in kring ' + lab.replace(/\d+$/, '')];
@@ -305,6 +348,14 @@
       const [t, sub] = nodeTitle(n), info = EDS.kindInfo(n.kind), c = EDS.cls(n.kind);
       h += `<div class="sel-title">${esc(t)}</div><div class="sel-sub">${esc(sub)}</div>` + info.fields.map((f) => fieldHtml(f, n.props[f.k])).join('');
       if (c === 'root') h += fieldHtml({ k: 'ra', l: 'Aardspreidingsweerstand RA (Ω)', t: 'text' }, p.installatie.ra, { o: 'installatie' });
+      const kid = c === 'load' || c === 'kabel' ? EDS.kringOf(p, n.id) : null;
+      if (kid) {
+        const kr = p.nodes[kid], par = p.nodes[n.parent];
+        h += `<h3>Kring ${esc(lay.info.lab[kid])}</h3>` + fieldHtml({ k: 'omschrijving', l: 'Naam kring', t: 'text', ph: 'bv. Stopcontacten keuken' }, kr.props.omschrijving, { o: 'kring' });
+        if (c === 'load' && par && par.kind === 'kabel') h += fieldHtml({ k: 'naam', l: 'Naam subkring / leiding', t: 'text', ph: 'bv. Keuken' }, par.props.naam, { o: 'lijn' });
+        h += fieldHtml({ k: 'letter', l: 'Kringletter (leeg = automatisch)', t: 'text', max: 4 }, kr.props.letter, { o: 'kring' });
+        h += '<div class="btnrow"><button class="btn" data-act="selkring">Hele kring selecteren</button><button class="btn" data-act="copy">Kopiëren</button></div>';
+      } else if (c !== 'root' && EDS.canDelete(p, n.id)) h += '<div class="btnrow"><button class="btn" data-act="copy">Kopiëren (Ctrl+C)</button></div>';
       if (EDS.canDelete(p, n.id)) {
         const arr = p.nodes[n.parent].children, i = arr.indexOf(n.id), hor = c === 'load' || (c === 'bord');
         h += `<div class="btnrow"><button class="btn" data-act="up"${i === 0 ? ' disabled' : ''}>${hor ? '← Eerder' : '↑ Omhoog'}</button><button class="btn" data-act="down"${i === arr.length - 1 ? ' disabled' : ''}>${hor ? 'Later →' : '↓ Omlaag'}</button><button class="btn" data-act="dup">Dupliceren</button><button class="btn danger" data-act="del">Verwijderen</button></div>`;
@@ -315,15 +366,52 @@
       }
     } else h += '<div class="sel-title">Niets geselecteerd</div><p class="empty">Kies links een symbool en klik op het schema: het wordt vanzelf juist gekoppeld. Klik een element aan om de eigenschappen te wijzigen.</p>';
     h += `<h3>AREI-controle</h3><div class="checks">${checksHtml(checks)}</div><p class="note">${DISCLAIMER}</p>`;
-    el.innerHTML = h;
+    setPanel(el, h);
   }
   function selectNode(id) { flush(); S.sel = id; EDS.refresh(); }
   function setTool(t) { flush(); S.tool = t; if (t) S.sel = null; EDS.refresh(); }
+  const clipName = (c) => { const k = EDS.cls(c.kind); return k === 'kring' ? 'kring' : k === 'load' ? EDS.loadName(c.kind, c.props).toLowerCase() : k === 'kabel' ? 'kabel met alles erop' : k === 'bord' ? 'bord' : 'differentieel met kringen'; };
+  function copyNode(id) {
+    const p = S.project;
+    id = id || S.sel;
+    if (!id || !p.nodes[id]) { EDS.toast('Selecteer eerst een onderdeel om te kopiëren.'); return; }
+    if (!EDS.canDelete(p, id)) { EDS.toast('Dit onderdeel kan niet gekopieerd worden.'); return; }
+    flush();
+    S.clip = EDS.copyTree(p, id);
+    armPaste();
+    EDS.toast(`Gekopieerd: ${clipName(S.clip)}. Klik op een blauw bolletje om te plakken.`);
+  }
+  function armPaste() {
+    if (!S.clip) { EDS.toast('Er is nog niets gekopieerd. Selecteer een onderdeel en druk Ctrl+C.'); return; }
+    setTool({ clip: S.clip, kind: S.clip.kind, naam: 'Plakken: ' + clipName(S.clip) });
+  }
+  function selectKring(id) {
+    const k = EDS.kringOf(S.project, id);
+    selectNode(k || id);
+    if (k) setHint('Hele kring geselecteerd. <kbd>Ctrl</kbd>+<kbd>C</kbd> = kopiëren, daarna klik je op een blauw bolletje om de kring daar te plakken.');
+  }
+  function nodeMenu(id, x, y) {
+    const p = S.project, n = p.nodes[id];
+    if (!n) return;
+    const can = EDS.canDelete(p, id), k = EDS.kringOf(p, id);
+    const paste = S.clip ? EDS.planAttach(p, { clip: S.clip, kind: S.clip.kind }, id) : null;
+    EDS.ctxMenu(x, y, [
+      can && { label: 'Kopiëren', key: 'Ctrl+C', run: () => copyNode(id) },
+      paste && paste.ok && { label: 'Hier plakken', key: 'Ctrl+V', run: () => { const nid = paste.run(); if (nid) { S.sel = nid; S.reveal = true; EDS.commit(); } } },
+      k && k !== id && { label: 'Hele kring selecteren', key: 'dubbelklik', run: () => selectKring(id) },
+      can && { label: 'Dupliceren', key: 'Ctrl+D', run: () => { S.sel = id; nodeAction('dup'); } },
+      (EDS.cls(n.kind) === 'load' || EDS.cls(n.kind) === 'bord') && { label: 'Tonen / plaatsen op plan', run: () => { S.sel = id; nodeAction('toplan'); } },
+      can && '-',
+      can && { label: 'Verwijderen', key: 'Del', danger: 1, run: () => { S.sel = id; nodeAction('del'); } },
+    ]);
+  }
   function nodeAction(act) {
     const p = S.project, id = S.sel;
     if (!id || !p.nodes[id]) return;
     if (act === 'del') { if (!EDS.canDelete(p, id)) { EDS.toast('Dit onderdeel kan niet verwijderd worden.'); return; } const cnt = EDS.subtree(p, id).length; const par = p.nodes[id].parent; EDS.remove(p, id); S.sel = null; EDS.commit(); if (cnt > 1) EDS.toast(`${cnt} onderdelen verwijderd. Ctrl+Z zet ze terug.`); void par; }
     else if (act === 'up' || act === 'down') { if (EDS.move(p, id, act === 'up' ? -1 : 1)) { S.reveal = true; EDS.commit(); } }
+    else if (act === 'copy') copyNode(id);
+    else if (act === 'selkring') selectKring(id);
     else if (act === 'dup') { const nid = EDS.duplicate(p, id); if (nid) { S.sel = nid; S.reveal = true; EDS.commit(); } }
     else if (act === 'toplan') {
       const where = p.plans.find((pl) => pl.items.some((i) => i.nodeId === id));
@@ -333,27 +421,50 @@
     }
   }
   function schemaPointer(e, isDown) {
-    const r = e.target.closest && e.target.closest('.hit'), paper = $('schema-paper');
-    paper.querySelectorAll('.hit.ok,.hit.bad').forEach((x) => x.classList.remove('ok', 'bad'));
-    if (!S.tool) { if (isDown) selectNode(r ? r.dataset.id : null); return; }
+    const r = e.target.closest && e.target.closest('.hit,.dot'), paper = $('schema-paper');
+    paper.querySelectorAll('.ok,.bad').forEach((x) => x.classList.remove('ok', 'bad'));
+    if (!S.tool) {
+      if (!isDown) return;
+      const id = r ? r.dataset.id : null, now = Date.now();
+      if (id && lastClick.id === id && now - lastClick.t < 420) { lastClick = { id: null, t: 0 }; selectKring(id); return; }
+      lastClick = { id, t: now };
+      selectNode(id);
+      return;
+    }
     if (!r) { defaultHint(); return; }
     const plan = EDS.planAttach(S.project, S.tool, r.dataset.id);
     if (!isDown) { r.classList.add(plan.ok ? 'ok' : 'bad'); setHint(esc(plan.ok ? 'Klik: ' + plan.msg : plan.msg), plan.ok ? 'ok' : 'bad'); return; }
     if (!plan.ok) { EDS.toast(plan.msg); return; }
     const nid = plan.run();
     if (!nid) { EDS.toast('Hier kan dit niet geplaatst worden.'); return; }
-    S.sel = nid; S.reveal = true; EDS.commit();
+    S.sel = nid; S.reveal = true;
+    if (S.tool.clip) S.tool = null;
+    EDS.commit();
   }
+  let lastClick = { id: null, t: 0 };
 
   /* ---------- situatieschema ---------- */
+  const pi = (d) => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}</svg>`;
   const PT = [
-    ['muur', 'Muur', '<path d="M3,17 L3,5 L17,5" stroke="currentColor" stroke-width="3" fill="none"/>'],
+    ['muur', 'Muur', '<path d="M3,17 L3,5 L17,5" stroke="currentColor" stroke-width="3.2" fill="none"/>'],
+    ['wand', 'Dunne wand', '<path d="M3,17 L3,5 L17,5" stroke="currentColor" stroke-width="1.6" fill="none"/>'],
     ['kamer', 'Kamer', '<rect x="3" y="4" width="14" height="12" stroke="currentColor" stroke-width="2.5" fill="none"/>'],
     ['deur', 'Deur', '<path d="M4,16 L4,4 M4,4 A12,12 0 0 1 16,16" stroke="currentColor" stroke-width="1.6" fill="none"/>'],
+    ['deur2', 'Dubbele deur', '<path d="M2,15 V7 M18,15 V7 M2,7 A8,8 0 0 1 10,15 M18,7 A8,8 0 0 0 10,15" stroke="currentColor" stroke-width="1.5" fill="none"/>'],
+    ['schuif', 'Schuifdeur', '<path d="M2,8 V14 M18,8 V14" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M2,6 H11" stroke="currentColor" stroke-width="2.2"/><path d="M11,6 H18" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/>'],
+    ['doorgang', 'Doorgang', '<path d="M1,10 H6 M14,10 H19" stroke="currentColor" stroke-width="3.2"/><path d="M6,7 V13 M14,7 V13" stroke="currentColor" stroke-width="1.4"/>'],
     ['raam', 'Raam', '<path d="M2,7 H18 V13 H2 Z M2,10 H18" stroke="currentColor" stroke-width="1.5" fill="none"/>'],
+    ['lijn', 'Lijn', '<path d="M3,16 L17,4" stroke="currentColor" stroke-width="1.6" fill="none"/>'],
+    ['stip', 'Stippellijn', '<path d="M3,16 L17,4" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2.5" fill="none"/>'],
+    ['maat', 'Maatlijn', '<path d="M3,12 H17 M3,8.5 V15.5 M17,8.5 V15.5" stroke="currentColor" stroke-width="1.4" fill="none"/><text x="10" y="8.5" text-anchor="middle" font-size="7" font-weight="bold" fill="currentColor">m</text>'],
     ['tekst', 'Tekst', '<path d="M4,5 H16 M10,5 V16" stroke="currentColor" stroke-width="2.2" fill="none"/>'],
     ['link', 'Verbinding', '<path d="M3,15 Q8,2 17,8" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2" fill="none"/><circle cx="3" cy="15" r="2" fill="currentColor"/><circle cx="17" cy="8" r="2" fill="currentColor"/>'],
   ];
+  /* losse symbolen (zonder kring) en interieur, als tegels per groep */
+  const planIcon = (kind) => { const s = EDS.planSymbol(kind, {}); return icon(s.prims, `${-8 - (46 - s.w) / 2} -22 62 44`); };
+  const LOS = [{ g: 'Teller en aarding', items: [{ kind: 'teller', props: {}, naam: 'Teller (kWh)', ic: planIcon('teller') }, { kind: 'aarding', props: {}, naam: 'Aardings-onderbreker', ic: planIcon('aarding') }] }].concat(TOOLS.slice(2));
+  const LOSFLAT = [].concat(...LOS.map((g) => g.items));
+  const furnIcon = (k) => { const F = EDS.FURN[k], m = Math.max(F.w, F.d) / 2 + 8; return `<svg viewBox="${-m * 1.45} ${-m} ${m * 2.9} ${m * 2}" aria-hidden="true">${EDS.svgPrims(F.draw(F.w, F.d).map((q) => Object.assign({}, q, q.sw ? { sw: m / 9 } : { w: m / 11 })), { ink: 'currentColor' })}</svg>`; };
   function renderPlanPalette() {
     const el = $('pal-situatie'), rows = EDS.planList(S.project), keep = el.scrollTop;
     let grp = '', list = '';
@@ -363,16 +474,21 @@
       list += `<button class="prow${r.placed ? ' done' : ''}${on ? ' on' : ''}" data-node="${r.id}"><b>${esc(EDS.fit(r.label, 34, 12, 1))}</b><span class="nm">${esc(r.naam)}${r.ruimte ? ' · ' + esc(r.ruimte) : ''}</span><span class="st">${r.placed ? '✓' : 'plaats'}</span></button>`;
     });
     const todo = rows.filter((r) => !r.placed).length;
+    const losOn = PS.tool === 'place' && PS.placing && PS.placing.los != null ? PS.placing.los : -1;
+    const furnOn = PS.tool === 'furn' && PS.placing ? PS.placing.furn : '';
+    let li = 0;
+    const sec = (key, title, body, force) => `<details class="sec" data-sec="${key}"${S.open[key] || force ? ' open' : ''}><summary>${esc(title)}</summary>${body}</details>`;
     el.innerHTML = `<div class="tools"><button class="tool wide${PS.tool === 'select' ? ' on' : ''}" data-pt="select"><svg viewBox="0 0 20 20"><path d="M4,2 L4,16 L8,12.5 L10.8,18 L13,17 L10.3,11.6 L15.5,11.4 Z" fill="currentColor"/></svg>Selecteren</button></div>
-      <h3>Grondplan tekenen</h3><div class="tools">${PT.map(([k, n, d]) => `<button class="tool${PS.tool === k ? ' on' : ''}" data-pt="${k}"><svg viewBox="0 0 20 20">${d}</svg><span>${n}</span></button>`).join('')}</div>
-      <h3>Uit het eendraadschema</h3><p class="empty" style="padding-top:0">${rows.length ? (todo ? `Nog ${todo} te plaatsen. Klik een regel aan en klik dan op het plan.` : 'Alles staat op het plan.') : 'Het eendraadschema bevat nog geen elementen.'}</p><div class="plist">${list}</div>
-      <h3>Los symbool</h3><div class="field"><label for="sel-los">Symbool zonder kring (bv. teller)</label><select id="sel-los"><option value="">Kies een symbool…</option>${Object.keys(EDS.PLAN_EXTRA).filter((k) => k !== 'bord').concat(Object.keys(EDS.LOADS)).map((k) => `<option value="${k}"${PS.tool === 'place' && PS.placing && PS.placing.kind === k ? ' selected' : ''}>${esc(EDS.planName(k))}</option>`).join('')}</select></div>`;
+      <h3>Grondplan tekenen</h3><div class="tools">${PT.map(([k, n, d]) => `<button class="tool${PS.tool === k ? ' on' : ''}" data-pt="${k}">${pi(d)}<span>${n}</span></button>`).join('')}</div>
+      ${sec('int', 'Interieur (meubels, sanitair, trap)', `<div class="tools">${Object.keys(EDS.FURN).map((k) => `<button class="tool${furnOn === k ? ' on' : ''}" data-furn="${k}">${furnIcon(k)}<span>${esc(EDS.FURN[k].naam)}</span></button>`).join('')}</div>`, !!furnOn)}
+      ${sec('los', 'Losse symbolen (zonder kring)', '<p class="empty" style="padding-top:0">Voor symbolen die niet in het eendraadschema staan, bv. de teller.</p>' + LOS.map((g) => `<h4>${esc(g.g)}</h4><div class="tools">${g.items.map((t) => `<button class="tool${losOn === li ? ' on' : ''}" data-los="${li++}" title="${esc(t.naam.replace('-', ''))}">${t.ic}<span>${esc(t.naam)}</span></button>`).join('')}</div>`).join(''), losOn >= 0)}
+      <h3>Uit het eendraadschema</h3><p class="empty" style="padding-top:0">${rows.length ? (todo ? `Nog ${todo} te plaatsen. Klik een regel aan en klik dan op het plan.` : 'Alles staat op het plan.') : 'Het eendraadschema bevat nog geen elementen.'}</p><div class="plist">${list}</div>`;
     el.scrollTop = keep;
   }
   function renderBarSituatie() {
     const p = S.project, pl = EDS.plan.curPlan();
     $('bar-situatie').innerHTML = p.plans.map((x) => `<button class="chip${x.id === pl.id ? ' on' : ''}" data-plan="${x.id}">${esc(x.naam)}</button>`).join('') +
-      `<button class="chip" data-pa="add" title="Verdieping toevoegen">+ Verdieping</button><span class="sep"></span><button class="chip" data-pa="zo">−</button><button class="chip" data-pa="zi">+</button><button class="chip" data-pa="fit">Passend</button><span class="sep"></span><button class="chip" data-pa="bg">${pl.bg ? 'Andere achtergrond…' : 'Grondplan-afbeelding laden…'}</button>`;
+      `<button class="chip" data-pa="add" title="Verdieping toevoegen">+ Verdieping</button><span class="sep"></span><button class="chip" data-pa="zo">−</button><button class="chip" data-pa="zi">+</button><button class="chip" data-pa="fit">Passend</button><span class="sep"></span><button class="chip${pl.maten !== false ? ' on' : ''}" data-pa="maten" title="Lengte bij elke muur tonen, ook in de PDF">Maten</button><button class="chip" data-pa="bg">${pl.bg ? 'Andere achtergrond…' : 'Grondplan-afbeelding laden…'}</button>`;
   }
   function renderPlanInspector() {
     const el = $('insp-situatie'), p = S.project, pl = EDS.plan.curPlan(), sg = EDS.planSelObj();
@@ -384,14 +500,18 @@
         h += `<div class="sel-title">${esc(node ? lab[node.id] + ' · ' + (node.kind === 'bord' ? 'Verdeelbord' : EDS.loadName(node.kind, node.props)) : EDS.planName(o.kind, o.props))}</div><div class="sel-sub">${node ? 'Gekoppeld aan het eendraadschema' : 'Los symbool'}</div>`;
         if (!node) h += fieldHtml({ k: 'tekst', l: 'Label bij het symbool', t: 'text' }, o.tekst);
         h += fieldHtml({ k: 'rot', l: 'Draaiing (graden)', t: 'number', step: 15 }, o.rot || 0);
-        h += `<div class="btnrow"><button class="btn" data-pact="rl">↺ 90°</button><button class="btn" data-pact="rr">↻ 90°</button>${node ? '<button class="btn" data-pact="schema">Toon in eendraadschema</button>' : ''}<button class="btn danger" data-pact="del">Van plan halen</button></div>`;
+        h += `<div class="btnrow"><button class="btn" data-pact="rl">↺ 90°</button><button class="btn" data-pact="rr">↻ 90°</button>${node ? '<button class="btn" data-pact="schema">Toon in eendraadschema</button>' : '<button class="btn" data-pact="dup">Dupliceren</button>'}<button class="btn danger" data-pact="del">Van plan halen</button></div>`;
       } else if (t === 'wall') {
         const len = Math.round(Math.hypot(o.x2 - o.x1, o.y2 - o.y1));
-        h += `<div class="sel-title">Muur</div><div class="sel-sub">Sleep de bolletjes om een uiteinde te verplaatsen</div>` + fieldHtml({ k: 'len', l: 'Lengte (cm)', t: 'number', min: 10, step: 10 }, len) + '<div class="btnrow"><button class="btn danger" data-pact="del">Verwijderen</button></div>';
+        h += `<div class="sel-title">${esc(EDS.wallName(o))}</div><div class="sel-sub">Sleep de bolletjes om een uiteinde te verplaatsen</div>` + fieldHtml({ k: 'len', l: 'Lengte (cm)', t: 'number', min: 10, step: 10 }, len);
+        if (EDS.isWall(o)) h += fieldHtml({ k: 'd', l: 'Dikte (cm)', t: 'select', o: [7, 10, 14, 20, 30, 40] }, o.d || 14);
+        h += '<div class="btnrow"><button class="btn" data-pact="dup">Dupliceren</button><button class="btn danger" data-pact="del">Verwijderen</button></div>';
       } else if (t === 'open') {
-        h += `<div class="sel-title">${o.type === 'deur' ? 'Deur' : 'Raam'}</div><div class="sel-sub">Sleep langs de muur om te verplaatsen</div>` + fieldHtml({ k: 'w', l: 'Breedte (cm)', t: 'number', min: 40, max: 600, step: 5 }, o.w);
-        if (o.type === 'deur') h += '<div class="btnrow"><button class="btn" data-pact="flip">Andere kant</button><button class="btn" data-pact="mirror">Scharnier wisselen</button></div>';
+        h += `<div class="sel-title">${esc(EDS.openName(o))}</div><div class="sel-sub">Sleep langs de muur om te verplaatsen</div>` + fieldHtml({ k: 'w', l: 'Breedte (cm)', t: 'number', min: 40, max: 600, step: 5 }, o.w);
+        if (o.type === 'deur') h += fieldHtml({ k: 'soort', l: 'Soort deur', t: 'select', o: ['enkel', 'dubbel', 'schuif'] }, o.soort || 'enkel') + `<div class="btnrow"><button class="btn" data-pact="flip">Andere kant</button>${o.soort === 'dubbel' ? '' : '<button class="btn" data-pact="mirror">Scharnier wisselen</button>'}</div>`;
         h += '<div class="btnrow"><button class="btn danger" data-pact="del">Verwijderen</button></div>';
+      } else if (t === 'furn') {
+        h += `<div class="sel-title">${esc(EDS.FURN[o.kind].naam)}</div><div class="sel-sub">Interieur, op ware grootte</div><div class="row2">${fieldHtml({ k: 'w', l: 'Breedte (cm)', t: 'number', min: 10, max: 1000, step: 5 }, o.w)}${fieldHtml({ k: 'd', l: 'Diepte (cm)', t: 'number', min: 10, max: 1000, step: 5 }, o.d)}</div>` + fieldHtml({ k: 'rot', l: 'Draaiing (graden)', t: 'number', step: 15 }, o.rot || 0) + '<div class="btnrow"><button class="btn" data-pact="rl">↺ 90°</button><button class="btn" data-pact="rr">↻ 90°</button><button class="btn" data-pact="dup">Dupliceren</button><button class="btn danger" data-pact="del">Verwijderen</button></div>';
       } else {
         h += '<div class="sel-title">Tekst</div><div class="sel-sub">Bijvoorbeeld de naam van een kamer</div>' + fieldHtml({ k: 's', l: 'Tekst', t: 'text' }, o.s) + fieldHtml({ k: 'size', l: 'Grootte (cm op plan)', t: 'number', min: 8, max: 120, step: 2 }, o.size || 24) + '<div class="btnrow"><button class="btn danger" data-pact="del">Verwijderen</button></div>';
       }
@@ -401,7 +521,7 @@
       else h += '<p class="note">Tip: laad een foto of scan van het grondplan als achtergrond en teken er de symbolen bovenop. Of teken zelf muren met Muur en Kamer.</p>';
       if (p.plans.length > 1) h += '<div class="btnrow" style="margin-top:12px"><button class="btn danger" data-pact="plandel">Deze verdieping verwijderen</button></div>';
     }
-    el.innerHTML = h;
+    setPanel(el, h);
   }
   function planSet(k, v) {
     const pl = EDS.plan.curPlan(), sg = EDS.planSelObj();
@@ -409,7 +529,8 @@
       const o = sg.o;
       if (k === 'len') { const len = Math.hypot(o.x2 - o.x1, o.y2 - o.y1); if (len > 0 && v >= 10) { const f = v / len; o.x2 = Math.round(o.x1 + (o.x2 - o.x1) * f); o.y2 = Math.round(o.y1 + (o.y2 - o.y1) * f); } }
       else if (k === 'rot') o.rot = ((+v || 0) % 360 + 360) % 360;
-      else if (k === 'w' || k === 'size') { if (+v > 0) o[k] = +v; }
+      else if (k === 'w' || k === 'size' || k === 'd') { if (+v > 0) o[k] = +v; }
+      else if (k === 'soort') { if (v === 'enkel') delete o.soort; else o.soort = v; }
       else o[k] = v;
     } else if (k === 'naam') pl.naam = v || 'Plan';
     else if (k === 'sym') pl.sym = +v;
@@ -423,7 +544,8 @@
     else if (a === 'rr') EDS.plan.rotate(90);
     else if (a === 'flip' && sg) { sg.o.flip = !sg.o.flip; EDS.commit(); }
     else if (a === 'mirror' && sg) { sg.o.mirror = !sg.o.mirror; EDS.commit(); }
-    else if (a === 'schema' && sg) { S.sel = sg.o.nodeId; S.tool = null; S.reveal = true; setTab('eendraad'); }
+    else if (a === 'dup') EDS.plan.dup();
+    else if (a === 'schema' && sg) EDS.showInSchema(sg.o.nodeId);
     else if (a === 'calib') EDS.plan.setTool('kalibreer');
     else if (a === 'bgdel') { pl.bg = null; EDS.commit(); }
     else if (a === 'plandel') {
@@ -431,6 +553,7 @@
       p.plans = p.plans.filter((x) => x.id !== pl.id); S.planId = p.plans[0].id; PS.sel = null; EDS.commit();
     }
   }
+  EDS.showInSchema = function (id) { S.sel = id; S.tool = null; S.reveal = true; setTab('eendraad'); };
   function loadBackground(file) {
     const rd = new FileReader();
     rd.onload = () => {
@@ -583,7 +706,17 @@
     $('pal-eendraad').addEventListener('click', (e) => { const b = e.target.closest('.tool'); if (!b) return; const t = FLAT[+b.dataset.tool] || null; setTool(t && t === S.tool ? null : t); });
     const paper = $('schema-paper');
     paper.addEventListener('pointermove', (e) => { if (S.tool) schemaPointer(e, false); });
-    paper.addEventListener('pointerleave', () => { paper.querySelectorAll('.hit.ok,.hit.bad').forEach((x) => x.classList.remove('ok', 'bad')); defaultHint(); });
+    paper.addEventListener('pointerleave', () => { paper.querySelectorAll('.ok,.bad').forEach((x) => x.classList.remove('ok', 'bad')); if (S.tool) defaultHint(); });
+    $('schema-scroll').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (S.tool) { setTool(null); return; }
+      const r = e.target.closest && e.target.closest('.hit');
+      if (r) { if (S.sel !== r.dataset.id) selectNode(r.dataset.id); nodeMenu(r.dataset.id, e.clientX, e.clientY); }
+      else if (S.clip) EDS.ctxMenu(e.clientX, e.clientY, [{ label: 'Plakken… (klik daarna op een bolletje)', key: 'Ctrl+V', run: armPaste }]);
+    });
+    document.addEventListener('pointerdown', (e) => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
+    window.addEventListener('blur', closeCtx);
+    window.addEventListener('resize', closeCtx);
     paper.addEventListener('pointerdown', (e) => { if (e.button === 0) schemaPointer(e, true); });
     $('schema-scroll').addEventListener('pointerdown', (e) => { if (e.target === e.currentTarget && !S.tool && S.sel) selectNode(null); });
     $('bar-eendraad').addEventListener('click', (e) => {
@@ -595,13 +728,30 @@
       drawSchema(); renderBarEendraad();
     });
     const insp = $('insp-eendraad');
-    bindForm(insp, (k, v, el) => { const p = S.project; if (el.dataset.o === 'installatie') p.installatie[k] = v; else if (S.sel && p.nodes[S.sel]) p.nodes[S.sel].props[k] = v; });
+    bindForm(insp, (k, v, el) => {
+      const p = S.project, o = el.dataset.o, n = S.sel && p.nodes[S.sel];
+      if (o === 'installatie') p.installatie[k] = v;
+      else if (!n) return;
+      else if (o === 'kring') { const kid = EDS.kringOf(p, n.id); if (kid) p.nodes[kid].props[k] = v; }
+      else if (o === 'lijn') { if (p.nodes[n.parent]) p.nodes[n.parent].props[k] = v; }
+      else n.props[k] = v;
+    });
     insp.addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (a) { nodeAction(a.dataset.act); return; } const g = e.target.closest('[data-goto]'); if (g) gotoCheck(g.dataset.goto); });
 
     // situatie
     $('pal-situatie').addEventListener('click', (e) => {
       const t = e.target.closest('[data-pt]');
       if (t) { flush(); EDS.plan.setTool(PS.tool === t.dataset.pt ? 'select' : t.dataset.pt); return; }
+      const fu = e.target.closest('[data-furn]');
+      if (fu) { flush(); if (PS.tool === 'furn' && PS.placing.furn === fu.dataset.furn) EDS.plan.setTool('select'); else EDS.plan.setTool('furn', { furn: fu.dataset.furn }); return; }
+      const lo = e.target.closest('[data-los]');
+      if (lo) {
+        flush();
+        const i = +lo.dataset.los, it = LOSFLAT[i];
+        if (PS.tool === 'place' && PS.placing && PS.placing.los === i) EDS.plan.setTool('select');
+        else EDS.plan.setTool('place', { kind: it.kind, los: i, props: EDS.LOADS[it.kind] ? Object.assign({}, EDS.LOADS[it.kind].def, it.props) : {} });
+        return;
+      }
       const r = e.target.closest('[data-node]');
       if (!r) return;
       flush();
@@ -609,7 +759,7 @@
       if (where) { S.planId = where.id; PS.tool = 'select'; PS.placing = null; PS.sel = { type: 'item', id: where.items.find((i) => i.nodeId === id).id }; EDS.refresh(); }
       else EDS.plan.setTool('place', { nodeId: id });
     });
-    $('pal-situatie').addEventListener('change', (e) => { if (e.target.id === 'sel-los') { flush(); if (e.target.value) EDS.plan.setTool('place', { kind: e.target.value }); else EDS.plan.setTool('select'); } });
+    $('pal-situatie').addEventListener('toggle', (e) => { const d = e.target; if (d.dataset && d.dataset.sec) S.open[d.dataset.sec] = d.open; }, true);
     $('bar-situatie').addEventListener('click', async (e) => {
       const c = e.target.closest('[data-plan]');
       if (c) { flush(); S.planId = c.dataset.plan; PS.sel = null; EDS.refresh(); return; }
@@ -617,6 +767,7 @@
       const k = a.dataset.pa;
       if (k === 'zi') EDS.plan.zoom(1.25); else if (k === 'zo') EDS.plan.zoom(0.8); else if (k === 'fit') EDS.plan.fit();
       else if (k === 'bg') $('file-bg').click();
+      else if (k === 'maten') { const pl = EDS.plan.curPlan(); pl.maten = pl.maten === false; EDS.commit(); }
       else if (k === 'add') { const naam = await EDS.ask({ title: 'Verdieping toevoegen', label: 'Naam', value: 'Verdieping ' + S.project.plans.length }); if (naam != null) { const pl = EDS.newPlan(naam.trim() || 'Verdieping'); S.project.plans.push(pl); S.planId = pl.id; PS.sel = null; EDS.commit(); } }
     });
     const pinsp = $('insp-situatie');
@@ -645,8 +796,16 @@
       if (mod && k === 's') { e.preventDefault(); if (FS_OK) saveToFile(false); else projectsDialog(); return; }
       if (mod && k === 'z' && !typing) { e.preventDefault(); undo(e.shiftKey ? 1 : -1); return; }
       if (mod && k === 'y' && !typing) { e.preventDefault(); undo(1); return; }
-      if (e.key === 'Escape') { if (typing) { e.target.blur(); return; } if (S.tab === 'eendraad') { if (S.tool) setTool(null); else if (S.sel) selectNode(null); } else if (S.tab === 'situatie') EDS.plan.cancel(); return; }
-      if (typing || mod) { if (mod && k === 'd' && !typing && S.tab === 'eendraad' && S.sel) { e.preventDefault(); nodeAction('dup'); } return; }
+      if (e.key === 'Escape') { if (ctxEl) { closeCtx(); return; } if (typing) { e.target.blur(); return; } if (S.tab === 'eendraad') { if (S.tool) setTool(null); else if (S.sel) selectNode(null); } else if (S.tab === 'situatie') EDS.plan.cancel(); return; }
+      if (typing || mod) {
+        if (!mod || typing || e.altKey) return;
+        if (S.tab === 'eendraad') {
+          if (k === 'd' && S.sel) { e.preventDefault(); nodeAction('dup'); }
+          else if (k === 'c' && S.sel && !String(window.getSelection && window.getSelection()).trim()) { e.preventDefault(); copyNode(); }
+          else if (k === 'v' && S.clip) { e.preventDefault(); armPaste(); }
+        } else if (S.tab === 'situatie' && k === 'd') { e.preventDefault(); EDS.plan.dup(); }
+        return;
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') { if (S.tab === 'eendraad' && S.sel) { e.preventDefault(); nodeAction('del'); } else if (S.tab === 'situatie' && EDS.plan.del()) e.preventDefault(); return; }
       if (S.tab === 'situatie' && k === 'r') { EDS.plan.rotate(e.shiftKey ? -90 : 90); return; }
       if (S.tab === 'situatie' && e.key === 'Enter') EDS.plan.cancel();

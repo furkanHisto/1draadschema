@@ -56,7 +56,8 @@
 
   EDS.layoutSchema = function (project) {
     const N = project.nodes, info = EDS.computeLabels(project), lab = info.lab;
-    const P = [], hits = [], rows = [];
+    const P = [], hits = [], rows = [], anchors = {};
+    const anchor = (id, x, y, fx, fy) => { anchors[id] = { id, x, y, fx, fy }; };
     let maxX = 0, maxY = 0;
     const ext = (x, y) => { if (x > maxX) maxX = x; if (y > maxY) maxY = y; };
     const line = (x1, y1, x2, y2, o) => { P.push(L(x1, y1, x2, y2, o)); ext(Math.max(x1, x2), Math.max(y1, y2)); };
@@ -92,6 +93,7 @@
       line(x, top, right, top, d); line(x, bot, right, bot, d);
       line(x, top, x, bot, d); line(right, top, right, bot, d);
       hit(b.id, x, top, right - x, bot - top, hitAt);
+      if (lys.length) anchor(b.id, x0, bot - 7, x0, lys[lys.length - 1]); else anchor(b.id, x0, entryLy);
       return { h: H, right };
     }
 
@@ -132,13 +134,16 @@
           lys.push(cy + LY); cy += h;
         });
         if (lys.length > 1) line(cx, ly, cx, lys[lys.length - 1]);
-        if (!nd.children.length) text(cx + 6, ly + 3, '← klik hier met een automaat', { size: 8.5, c: HINT });
-        return Math.max(ROW, cy - y);
+        if (!nd.children.length) text(cx + 10, ly + 3, '← klik hier met een automaat', { size: 8.5, c: HINT });
+        const dh = Math.max(ROW, cy - y);
+        if (lys.length) anchor(nd.id, cx, y + dh - 9, cx, lys[lys.length - 1]); else anchor(nd.id, cx, ly);
+        return dh;
       }
       if (right > cx) line(cx, ly, right, ly);
       const kab = N[nd.children[0]];
       if (kab) return layoutLine(kab, right, y);
-      text(right + 6, ly + 3, '← klik hier met een kabel of verbruiker', { size: 8.5, c: HINT });
+      text(right + 10, ly + 3, '← klik hier met een kabel of verbruiker', { size: 8.5, c: HINT });
+      anchor(nd.id, right, ly);
       return ROW;
     }
 
@@ -146,32 +151,40 @@
       const ly = y + LY, kp = kab.props;
       line(x, ly, x + CAB_W, ly);
       text(x + CAB_W / 2, ly - 7, EDS.kabelLabel(kp), { anchor: 'middle', size: 9.5 });
+      if (kp.naam) text(x + CAB_W / 2, ly - 18, EDS.fit(kp.naam, CAB_W - 4, 8.5, 1), { anchor: 'middle', size: 8.5, bold: 1 });
       const extra = [kp.plaatsing, kp.lengte ? EDS.fmt(kp.lengte) + ' m' : ''].filter(Boolean).join(' · ');
       if (extra) text(x + CAB_W / 2, ly + 13, extra, { anchor: 'middle', size: 8.5, c: GREY });
       hit(kab.id, x + 2, ly - 22, CAB_W - 4, 42);
-      let cx = x + CAB_W, h = ROW;
       const branches = [], kids = kab.children;
+      const note = kids.some((cid) => N[cid].kind !== 'bord' && N[cid].props.notitie);
+      let cx = x + CAB_W, h = ROW + (note ? 12 : 0), endX = cx, ax = null;
       kids.forEach((cid, i) => {
         const it = N[cid];
         if (it.kind === 'bord') {
+          ax = cx + 6;
           line(cx, ly, cx + 12, ly);
           const r = layoutBord(it, cx + 12, y, ly);
           h = Math.max(h, r.h); cx = r.right;
           return;
         }
-        const S = EDS.loadSymbol(it.kind, it.props), ru = it.props.ruimte || '';
-        const sw = Math.max(S.w + 22, 54, Math.min(EDS.tw(ru, 8.5) + 10, 100));
+        const S = EDS.loadSymbol(it.kind, it.props), ru = it.props.ruimte || '', no = it.props.notitie || '';
+        const sw = Math.max(S.w + 22, 54, Math.min(Math.max(EDS.tw(ru, 8.5), EDS.tw(no, 8)) + 10, 100));
         const ox = (sw - S.w) / 2;
         line(cx, ly, cx + ox, ly);
         sym(S.prims, cx + ox, ly);
         if (i < kids.length - 1) line(cx + ox + S.out, ly, cx + sw, ly);
         text(cx + sw / 2, ly + 30, lab[it.id] || '', { anchor: 'middle', bold: 1, size: 9.5 });
         if (ru) text(cx + sw / 2, ly + 40.5, EDS.fit(ru, sw - 4, 8.5), { anchor: 'middle', size: 8.5, c: GREY });
-        hit(it.id, cx + 2, y + 5, sw - 4, ROW - 8);
-        if (it.children.length) branches.push({ it, bx: cx + 4 });
+        if (no) text(cx + sw / 2, ly + (ru ? 50.5 : 40.5), EDS.fit(no, sw - 4, 8), { anchor: 'middle', size: 8, c: GREY });
+        hit(it.id, cx + 2, y + 5, sw - 4, ROW - 8 + (note ? 13 : 0));
+        anchor(it.id, cx + 5, ly);
+        if (it.children.length) branches.push({ it, bx: cx + 5 });
+        endX = cx + ox + S.out;
         cx += sw;
       });
-      if (!kids.length) text(cx + 6, ly + 3, '← klik hier met een verbruiker', { size: 8.5, c: HINT });
+      if (ax == null) { ax = kids.length ? cx + 4 : cx; ext(ax + 8, ly); }
+      anchor(kab.id, ax, ly, endX, ly);
+      if (!kids.length) text(cx + 10, ly + 3, '← klik hier met een verbruiker', { size: 8.5, c: HINT });
       for (let b = branches.length - 1; b >= 0; b--) {
         const { it, bx } = branches[b];
         it.children.forEach((kid) => {
@@ -216,7 +229,7 @@
     ext(ax + 20, ay + 50);
 
     rows.sort((a, b) => a - b);
-    return { prims: P, hits, rows, w: maxX + 24, h: maxY + 16, info };
+    return { prims: P, hits, rows, anchors, w: maxX + 24, h: maxY + 16, info };
   };
 
   /* Knip een stuk [ys, ye) uit de tekening voor één PDF-blad. */

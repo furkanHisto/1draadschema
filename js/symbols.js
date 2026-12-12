@@ -181,8 +181,8 @@
     if (s.w == null) { s.w = 36; s.out = 34; s.center = 21; }
     if (s.wall == null) s.wall = true;
     if (!s.profiel) s.profiel = 'stop';
-    s.def = Object.assign({ ruimte: '' }, s.def);
-    s.fields = [{ k: 'ruimte', l: 'Ruimte / plaats', t: 'text', ph: 'bv. Keuken' }].concat(s.fields || []);
+    s.def = Object.assign({ ruimte: '', notitie: '' }, s.def);
+    s.fields = [{ k: 'ruimte', l: 'Ruimte / plaats', t: 'text', ph: 'bv. Keuken' }, { k: 'notitie', l: 'Beschrijving (optioneel)', t: 'text', ph: 'bv. boven aanrecht' }].concat(s.fields || []);
   });
   EDS.LOADS = LOADS;
 

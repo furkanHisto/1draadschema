@@ -14,6 +14,8 @@
   const F_POLEN = { k: 'polen', l: 'Aantal polen', t: 'select', o: [1, 2, 3, 4] };
   const F_MA = { k: 'mA', l: 'Gevoeligheid IΔn (mA)', t: 'select', o: [10, 30, 100, 300, 500] };
   const F_TYPE = { k: 'type', l: 'Type', t: 'select', o: ['A', 'F', 'B', 'AC'] };
+  const F_LETTER = { k: 'letter', l: 'Kringletter (leeg = automatisch)', t: 'text', max: 4 };
+  const F_NAAM = { k: 'omschrijving', l: 'Naam kring', t: 'text', ph: 'bv. Stopcontacten keuken' };
   const DEVICES = {
     aansluiting: {
       naam: 'Aansluiting en teller', cls: 'root',
@@ -40,12 +42,12 @@
         { k: 'In', l: 'Nominale stroom (A)', t: 'select', o: A_IN }, F_POLEN,
         { k: 'curve', l: 'Curve', t: 'select', o: ['B', 'C', 'D'] },
         { k: 'kA', l: 'Kortsluitvermogen (kA)', t: 'select', o: [3, 4.5, 6, 10] },
-        { k: 'omschrijving', l: 'Omschrijving kring', t: 'text', ph: 'bv. Stopcontacten keuken' },
+        F_LETTER, F_NAAM,
       ],
     },
     zekering: {
       naam: 'Smeltveiligheid', cls: 'kring', def: { In: 16, polen: 2, omschrijving: '' },
-      fields: [{ k: 'In', l: 'Nominale stroom (A)', t: 'select', o: A_IN }, F_POLEN, { k: 'omschrijving', l: 'Omschrijving kring', t: 'text' }],
+      fields: [{ k: 'In', l: 'Nominale stroom (A)', t: 'select', o: A_IN }, F_POLEN, F_LETTER, F_NAAM],
     },
     diffautomaat: {
       naam: 'Differentieelautomaat', cls: 'kring', def: { In: 20, polen: 2, curve: 'C', kA: 3, mA: 30, type: 'A', omschrijving: '' },
@@ -53,12 +55,13 @@
         { k: 'In', l: 'Nominale stroom (A)', t: 'select', o: A_IN }, F_POLEN, F_MA, F_TYPE,
         { k: 'curve', l: 'Curve', t: 'select', o: ['B', 'C', 'D'] },
         { k: 'kA', l: 'Kortsluitvermogen (kA)', t: 'select', o: [3, 4.5, 6, 10] },
-        { k: 'omschrijving', l: 'Omschrijving kring', t: 'text' },
+        F_LETTER, F_NAAM,
       ],
     },
     kabel: {
-      naam: 'Kabel', cls: 'kabel', def: { type: 'XVB', aders: '3G', sectie: 2.5, plaatsing: '', lengte: '' },
+      naam: 'Kabel', cls: 'kabel', def: { type: 'XVB', aders: '3G', sectie: 2.5, plaatsing: '', lengte: '', naam: '' },
       fields: [
+        { k: 'naam', l: 'Naam subkring / leiding', t: 'text', ph: 'bv. Keuken' },
         { k: 'type', l: 'Kabeltype', t: 'select', o: ['XVB', 'XGB', 'EXVB', 'EXAVB', 'VOB', 'VVB', 'VFVB', 'H07RN-F', 'SVV'] },
         { k: 'aders', l: 'Geleiders', t: 'select', o: ['2x', '3G', '4G', '5G', '3x', '4x', '5x'] },
         { k: 'sectie', l: 'Doorsnede (mm²)', t: 'select', o: [0.8, 1.5, 2.5, 4, 6, 10, 16, 25, 35] },
@@ -160,6 +163,18 @@
     return copy(id, src.parent, arr.indexOf(id) + 1);
   };
 
+  /* Kopie van een deelboom (zonder ids) en terug invoegen */
+  EDS.copyTree = function (p, id) {
+    const n = p.nodes[id];
+    return { kind: n.kind, props: Object.assign({}, n.props), children: n.children.map((c) => EDS.copyTree(p, c)) };
+  };
+  EDS.addTree = function (p, parentId, tree, index) {
+    const n = { id: EDS.uid(), kind: tree.kind, props: Object.assign({}, tree.props), children: [], parent: null };
+    add(p, parentId, n, index);
+    (tree.children || []).forEach((c) => EDS.addTree(p, n.id, c));
+    return n.id;
+  };
+
   /* ---------- nummering: kringen A, B, C … en elementen A1, A2 … ---------- */
   const letters = (i) => { let s = ''; i++; while (i > 0) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
   EDS.computeLabels = function (p) {
@@ -168,7 +183,8 @@
     const walk = (id, kring, bord) => {
       const n = p.nodes[id], c = EDS.cls(n.kind);
       if (c === 'kring') {
-        kring = { id, letter: letters(ki++), loads: [], kabel: null, bord };
+        const auto = letters(ki++), eigen = String(n.props.letter || '').trim();
+        kring = { id, letter: eigen || auto, loads: [], kabel: null, bord };
         lab[id] = kring.letter; kringen.push(kring);
       } else if (c === 'load' && kring) {
         kring.loads.push(id); lab[id] = kring.letter + kring.loads.length;
@@ -187,62 +203,72 @@
     return out;
   };
 
+  /* de kring (beveiliging) waartoe een element hoort; null voor borden en differentiëlen */
+  EDS.kringOf = function (p, id) {
+    let n = p.nodes[id];
+    while (n) {
+      const c = EDS.cls(n.kind);
+      if (c === 'kring') return n.id;
+      if (c === 'bord' || c === 'diff' || c === 'root') return null;
+      n = p.nodes[n.parent];
+    }
+    return null;
+  };
+
   /* ---------- automatisch koppelen ----------
      tool = { kind, props }. Geeft { ok, msg, run() } terug; run() voert uit en geeft het nieuwe id. */
   EDS.planAttach = function (p, tool, targetId) {
     const t = p.nodes[targetId];
     if (!t) return { ok: false, msg: '' };
-    const tc = EDS.cls(tool.kind), c = EDS.cls(t.kind);
+    const clip = tool.clip || null, kind = clip ? clip.kind : tool.kind;
+    const tc = EDS.cls(kind), c = EDS.cls(t.kind);
     const fail = (msg) => ({ ok: false, msg });
-    const naam = EDS.kindInfo(tool.kind).naam;
-    const make = () => mk(tool.kind, tool.props);
+    const naam = clip ? 'Kopie' : EDS.kindInfo(kind).naam;
+    // put: nieuw element (of de gekopieerde deelboom) onder parentId zetten
+    const put = (parentId, index, after) => {
+      if (clip) return EDS.addTree(p, parentId, clip, index);
+      const n = mk(kind, tool.props);
+      if (tc === 'load' && !n.props.ruimte && after && p.nodes[after] && p.nodes[after].props.ruimte) n.props.ruimte = p.nodes[after].props.ruimte;
+      return add(p, parentId, n, index);
+    };
     const hoofdDiff = (bordId) => p.nodes[bordId].children.find((ch) => EDS.cls(p.nodes[ch].kind) === 'diff');
 
     if (tc === 'diff' || tc === 'kring') {
       if (c === 'root') return EDS.planAttach(p, tool, EDS.mainBord(p));
       if (c === 'bord') {
         const hd = tc === 'kring' ? hoofdDiff(targetId) : null;
-        if (hd) return { ok: true, msg: `${naam} als nieuwe kring onder het eerste differentieel van ${t.props.naam}`, run: () => add(p, hd, make()) };
-        return { ok: true, msg: `${naam} toevoegen in ${t.props.naam}`, run: () => add(p, targetId, make()) };
+        if (hd) return { ok: true, via: hd, msg: `${naam} als nieuwe kring onder het eerste differentieel van ${t.props.naam}`, run: () => put(hd) };
+        return { ok: true, msg: `${naam} toevoegen in ${t.props.naam}`, run: () => put(targetId) };
       }
-      if (c === 'diff') return { ok: true, msg: `${naam} toevoegen achter dit ${t.kind === 'scheider' ? 'toestel' : 'differentieel'}`, run: () => add(p, targetId, make()) };
+      if (c === 'diff') return { ok: true, msg: `${naam} toevoegen achter dit ${t.kind === 'scheider' ? 'toestel' : 'differentieel'}`, run: () => put(targetId) };
       if (c === 'kring') {
         const arr = p.nodes[t.parent].children;
-        return { ok: true, msg: `${naam} toevoegen net onder deze kring`, run: () => add(p, t.parent, make(), arr.indexOf(targetId) + 1) };
+        return { ok: true, msg: `${naam} toevoegen net onder deze kring`, run: () => put(t.parent, arr.indexOf(targetId) + 1) };
       }
       return fail(`${naam}: klik op een bord, een differentieel of een bestaande kring`);
     }
 
     if (tc === 'kabel') {
-      const label = EDS.kabelLabel(Object.assign({}, DEVICES.kabel.def, tool.props));
+      const label = EDS.kabelLabel(Object.assign({}, DEVICES.kabel.def, clip ? clip.props : tool.props));
       if (c === 'kring') {
         const ex = t.children[0];
-        if (ex) return { ok: true, msg: `Kabel van deze kring wijzigen naar ${label}`, run: () => { Object.assign(p.nodes[ex].props, tool.props); return ex; } };
-        return { ok: true, msg: `${label} aansluiten op deze beveiliging`, run: () => add(p, targetId, make()) };
+        if (ex && clip) return fail('Deze kring heeft al een kabel');
+        if (ex) return { ok: true, mod: 1, msg: `Kabel van deze kring wijzigen naar ${label}`, run: () => { Object.assign(p.nodes[ex].props, tool.props); return ex; } };
+        return { ok: true, msg: `${label} aansluiten op deze beveiliging`, run: () => put(targetId) };
       }
-      if (c === 'kabel') return { ok: true, msg: `Deze kabel wijzigen naar ${label}`, run: () => { Object.assign(t.props, tool.props); return targetId; } };
-      if (c === 'load') return { ok: true, msg: `Aftakking met ${label} vanaf dit punt`, run: () => add(p, targetId, make()) };
+      if (c === 'kabel' && !clip) return { ok: true, mod: 1, msg: `Deze kabel wijzigen naar ${label}`, run: () => { Object.assign(t.props, tool.props); return targetId; } };
+      if (c === 'load') return { ok: true, msg: `Aftakking met ${label} vanaf dit punt`, run: () => put(targetId) };
       return fail('Kabel: klik op een automaat (nieuwe kring) of op een verbruiker (aftakking)');
     }
 
     if (tc === 'load' || tc === 'bord') {
-      const prof = tc === 'bord' ? { In: 40, sectie: 10 } : PROFIEL[LOADS[tool.kind].profiel];
-      const mkKabel = () => mk('kabel', { sectie: prof.sectie, aders: tc === 'bord' ? '3G' : '3G' });
-      const mkLoad = (after) => {
-        const n = make();
-        if (tc === 'load' && !n.props.ruimte && after && p.nodes[after] && p.nodes[after].props.ruimte) n.props.ruimte = p.nodes[after].props.ruimte;
-        return n;
-      };
+      const prof = tc === 'bord' ? { In: 40, sectie: 10 } : PROFIEL[LOADS[kind].profiel];
+      const mkKabel = () => mk('kabel', { sectie: prof.sectie });
       const appendTo = (kabId) => {
-        const kab = p.nodes[kabId], kids = kab.children;
-        const last = kids[kids.length - 1];
+        const kids = p.nodes[kabId].children, last = kids[kids.length - 1];
         const endsBord = last && p.nodes[last].kind === 'bord';
-        if (tc === 'bord') {
-          if (endsBord) return null;
-          return add(p, kabId, make());
-        }
-        const prev = endsBord ? kids[kids.length - 2] : last;
-        return add(p, kabId, mkLoad(prev), endsBord ? kids.length - 1 : undefined);
+        if (tc === 'bord') return endsBord ? null : put(kabId);
+        return put(kabId, endsBord ? kids.length - 1 : undefined, endsBord ? kids[kids.length - 2] : last);
       };
       if (c === 'kabel') {
         if (tc === 'bord' && t.children.some((ch) => p.nodes[ch].kind === 'bord')) return fail('Deze kabel voedt al een bord');
@@ -251,7 +277,7 @@
       if (c === 'load') {
         if (tc === 'bord') return fail('Bord: klik op een kabel of op een automaat');
         const arr = p.nodes[t.parent].children;
-        return { ok: true, msg: `${naam} invoegen na dit element`, run: () => add(p, t.parent, mkLoad(targetId), arr.indexOf(targetId) + 1) };
+        return { ok: true, msg: `${naam} invoegen na dit element`, run: () => put(t.parent, arr.indexOf(targetId) + 1, targetId) };
       }
       if (c === 'kring') {
         const ex = t.children[0];
@@ -266,7 +292,7 @@
         if (c === 'root') parent = EDS.mainBord(p);
         if (EDS.cls(p.nodes[parent].kind) === 'bord') parent = hoofdDiff(parent) || parent;
         return {
-          ok: true, msg: `Nieuwe kring met ${prof.In} A automaat, kabel en ${naam.toLowerCase()}`,
+          ok: true, via: parent !== targetId ? parent : null, msg: `Nieuwe kring met ${prof.In} A automaat, kabel en ${naam.toLowerCase()}`,
           run: () => {
             const a = add(p, parent, mk('automaat', { In: prof.In }));
             return appendTo(add(p, a, mkKabel()));
