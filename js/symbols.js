@@ -1,0 +1,240 @@
+/* Draadplan – symbolen. Elke symboolfunctie geeft een lijst tekenprimitieven
+   terug in lokale coördinaten: oorsprong = aansluitpunt links op de lijn (y = 0). */
+(function () {
+  'use strict';
+  const EDS = (window.EDS = window.EDS || {});
+
+  const L = (x1, y1, x2, y2, o) => Object.assign({ t: 'l', x1, y1, x2, y2 }, o);
+  const R = (x, y, w, h, o) => Object.assign({ t: 'r', x, y, w, h }, o);
+  const C = (cx, cy, r, o) => Object.assign({ t: 'c', cx, cy, r }, o);
+  const E = (cx, cy, rx, ry, o) => Object.assign({ t: 'e', cx, cy, rx, ry }, o);
+  const P = (d, o) => Object.assign({ t: 'p', d }, o);
+  const T = (x, y, s, o) => Object.assign({ t: 't', x, y, s }, o);
+  EDS.prim = { L, R, C, E, P, T };
+
+  const FILL = { fill: '#000' };
+  const r2 = (n) => Math.round(n * 100) / 100;
+
+  /* ---------- schakelaars ---------- */
+  function blade(ang, ticks, side) {
+    const a = (ang * Math.PI) / 180, cx = 14, ux = Math.cos(a), uy = -Math.sin(a);
+    const out = [L(r2(cx + 4 * ux), r2(4 * uy), r2(cx + 20 * ux), r2(20 * uy))];
+    const px = side * -uy, py = side * ux;
+    for (let i = 0; i < ticks; i++) {
+      const d = 20 - i * 5, bx = cx + d * ux, by = d * uy;
+      out.push(L(r2(bx), r2(by), r2(bx + 6 * px), r2(by + 6 * py)));
+    }
+    return out;
+  }
+  function schakelaar(p) {
+    const a = [L(0, 0, 10, 0), C(14, 0, 4)];
+    switch (p.type) {
+      case 'dubbelpolig': a.push(...blade(60, 2, 1)); break;
+      case 'dubbele aansteking': a.push(...blade(60, 1, 1), ...blade(120, 1, -1)); break;
+      case 'wissel': a.push(...blade(60, 1, 1), ...blade(240, 1, 1)); break;
+      case 'kruis': a.push(...blade(60, 1, 1), ...blade(240, 1, 1), ...blade(120, 1, -1), ...blade(300, 1, -1)); break;
+      default: a.push(...blade(60, 1, 1));
+    }
+    return a;
+  }
+
+  /* ---------- toestellen in een kader ---------- */
+  const box = (...inner) => [L(0, 0, 8, 0), R(8, -13, 26, 26), ...inner];
+  const boxText = (s) => box(T(21, 3.6, s, { anchor: 'middle', size: s.length > 2 ? 8.5 : 10.5, bold: 1 }));
+  const star = (cx, cy, r) => [0, 60, 120].map((d) => {
+    const a = (d * Math.PI) / 180, dx = r * Math.cos(a), dy = r * Math.sin(a);
+    return L(r2(cx - dx), r2(cy - dy), r2(cx + dx), r2(cy + dy), { w: 1 });
+  });
+
+  /* Verbruikers. w = breedte, out = x waar de lijn verder loopt,
+     center = x van het midden (voor het situatieschema), wall = plakt tegen een muur. */
+  const LOADS = {
+    stopcontact: {
+      naam: 'Stopcontact', groep: 'Stopcontacten en schakelaars', w: 30, out: 24, center: 17, wall: true, profiel: 'stop',
+      def: { aantal: 1, aarding: true, kinderveilig: true, halfwaterdicht: false },
+      fields: [
+        { k: 'aantal', l: 'Aantal in één doos', t: 'select', o: [1, 2, 3, 4] },
+        { k: 'aarding', l: 'Met aarding', t: 'check' },
+        { k: 'kinderveilig', l: 'Kinderveiligheid', t: 'check' },
+        { k: 'halfwaterdicht', l: 'Spatwaterdicht (IP44)', t: 'check' },
+      ],
+      draw(p) {
+        const a = [L(0, 0, 10, 0), P('M24,-14 A14,14 0 0 0 24,14')];
+        if (p.aarding !== false) a.push(L(10, -14, 10, 14));
+        if (p.kinderveilig !== false) a.push(L(24, -19, 24, -14), L(24, 14, 24, 19));
+        if (p.aantal > 1) a.push(T(18.5, 3.6, String(p.aantal), { anchor: 'middle', size: 10, bold: 1 }));
+        if (p.halfwaterdicht) a.push(T(29, -9, 'h', { size: 8.5 }));
+        return a;
+      },
+      variant: (p) => (p.aantal > 1 ? 'Meervoudig stopcontact' : 'Stopcontact') + (p.halfwaterdicht ? ' (spatwaterdicht)' : ''),
+    },
+    schakelaar: {
+      naam: 'Schakelaar', groep: 'Stopcontacten en schakelaars', w: 32, out: 18, center: 14, wall: true, profiel: 'licht',
+      def: { type: 'enkelpolig' },
+      fields: [{ k: 'type', l: 'Type', t: 'select', o: ['enkelpolig', 'dubbelpolig', 'dubbele aansteking', 'wissel', 'kruis'] }],
+      draw: schakelaar,
+      variant: (p) => 'Schakelaar ' + (p.type || 'enkelpolig'),
+    },
+    drukknop: {
+      naam: 'Drukknop', groep: 'Stopcontacten en schakelaars', w: 22, out: 20, center: 14, wall: true, profiel: 'licht',
+      draw: () => [L(0, 0, 8, 0), C(14, 0, 6), C(14, 0, 2, FILL)],
+    },
+    dimmer: {
+      naam: 'Dimmer', groep: 'Stopcontacten en schakelaars', w: 32, out: 18, center: 14, wall: true, profiel: 'licht',
+      draw: () => [...schakelaar({}), P('M20,11 L31,11 L31,4 Z', FILL)],
+    },
+    bewegingsmelder: {
+      naam: 'Bewegingsmelder', groep: 'Stopcontacten en schakelaars', w: 36, out: 34, center: 21, wall: true, profiel: 'licht',
+      draw: () => boxText('PIR'),
+    },
+    lichtpunt: {
+      naam: 'Lichtpunt', groep: 'Verlichting', w: 30, out: 15, center: 15, wall: false, profiel: 'licht',
+      def: { type: 'plafond', aantal: 1 },
+      fields: [
+        { k: 'type', l: 'Type', t: 'select', o: ['plafond', 'wand', 'TL', 'spot'] },
+        { k: 'aantal', l: 'Aantal lampen', t: 'number', min: 1, max: 50 },
+      ],
+      dims(p) { return p.type === 'TL' ? { w: 40, out: 38, center: 23 } : null; },
+      draw(p) {
+        let a;
+        if (p.type === 'TL') a = [L(0, 0, 8, 0), R(8, -4, 30, 8)];
+        else {
+          a = [L(0, 0, 15, 0), L(7, -8, 23, 8), L(7, 8, 23, -8)];
+          if (p.type === 'wand') a.push(L(4, -9, 4, 9, { w: 2 }));
+          if (p.type === 'spot') a.push(C(15, 0, 10.5));
+        }
+        if (p.aantal > 1) a.push(T(p.type === 'TL' ? 23 : 26, -11.5, '×' + p.aantal, { size: 8.5, bold: 1, anchor: p.type === 'TL' ? 'middle' : 'start' }));
+        return a;
+      },
+      variant: (p) => ({ wand: 'Wandlamp', TL: 'TL-lamp', spot: 'Spot / inbouwlamp' }[p.type] || 'Lichtpunt'),
+    },
+    wasmachine: { naam: 'Wasmachine', draw: () => box(C(21, 0, 8)) },
+    droogkast: { naam: 'Droogkast', draw: () => box(C(21, 0, 8), C(21, 0, 2.2, FILL)) },
+    vaatwasser: { naam: 'Vaatwasser', draw: () => box(L(8, -13, 34, 13), L(8, 13, 34, -13)) },
+    oven: { naam: 'Oven', draw: () => box(R(12.5, -8.5, 17, 17)) },
+    kookplaat: {
+      naam: 'Kookplaat / fornuis', profiel: 'kook',
+      draw: () => box(C(15, -6, 3), C(27, -6, 3), C(15, 6, 3), C(27, 6, 3)),
+    },
+    microgolf: {
+      naam: 'Microgolfoven',
+      draw: () => box(P('M12,-4 Q15,-9 18,-4 Q21,1 24,-4 Q27,-9 30,-4'), P('M12,5 Q15,0 18,5 Q21,10 24,5 Q27,0 30,5')),
+    },
+    koelkast: { naam: 'Koelkast', draw: () => box(...star(21, 0, 5)) },
+    diepvries: { naam: 'Diepvriezer', draw: () => box(...star(14, 0, 3.4), ...star(21, 0, 3.4), ...star(28, 0, 3.4)) },
+    dampkap: { naam: 'Dampkap', draw: () => box(E(16.5, 0, 4.5, 2.4), E(25.5, 0, 4.5, 2.4)) },
+    boiler: {
+      naam: 'Boiler', w: 36, out: 33, center: 21,
+      draw: () => [L(0, 0, 9, 0), C(21, 0, 12), L(10.1, -5, 31.9, -5, { w: 1 }), L(9, 0, 33, 0, { w: 1 }), L(10.1, 5, 31.9, 5, { w: 1 })],
+    },
+    verwarming: {
+      naam: 'Elektrische verwarming', w: 40, out: 38, center: 23,
+      draw: () => [L(0, 0, 8, 0), R(8, -9, 30, 18), ...[13, 18, 23, 28, 33].map((x) => L(x, -9, x, 9, { w: 1 }))],
+    },
+    warmtepomp: { naam: 'Warmtepomp', draw: () => boxText('WP') },
+    airco: { naam: 'Airco', draw: () => boxText('AC') },
+    ventilator: {
+      naam: 'Ventilator', w: 36, out: 33, center: 21, wall: false, profiel: 'licht',
+      draw: () => [L(0, 0, 9, 0), C(21, 0, 12), E(15.5, 0, 5, 2.6), E(26.5, 0, 5, 2.6)],
+    },
+    motor: {
+      naam: 'Motor', w: 36, out: 33, center: 21,
+      draw: () => [L(0, 0, 9, 0), C(21, 0, 12), T(21, 4.2, 'M', { anchor: 'middle', size: 12, bold: 1 })],
+    },
+    laadpaal: { naam: 'Laadpaal (EV)', draw: () => boxText('EV') },
+    omvormer: {
+      naam: 'Omvormer (zonnepanelen)',
+      draw: () => box(L(8, 13, 34, -13, { w: 1 }), T(14.5, -3, '=', { anchor: 'middle', size: 10, bold: 1 }), T(27.5, 9.5, '~', { anchor: 'middle', size: 11, bold: 1 })),
+    },
+    batterij: {
+      naam: 'Thuisbatterij',
+      draw: () => box(L(15, -7, 15, 7), L(19, -3.5, 19, 3.5, { w: 2 }), L(23, -7, 23, 7), L(27, -3.5, 27, 3.5, { w: 2 })),
+    },
+    transformator: {
+      naam: 'Transformator (bel)', w: 34, out: 32, center: 20, profiel: 'licht',
+      draw: () => [L(0, 0, 8, 0), C(15, 0, 7), C(25, 0, 7)],
+    },
+    bel: {
+      naam: 'Bel / zoemer', w: 24, out: 20, center: 14, wall: true, profiel: 'licht',
+      draw: () => [L(0, 0, 10, 0), L(10, -10, 10, 10), P('M10,-10 A10,10 0 0 1 10,10')],
+    },
+    thermostaat: { naam: 'Thermostaat', wall: true, profiel: 'licht', draw: () => boxText('t°') },
+    aansluitpunt: {
+      naam: 'Vast aansluitpunt', w: 22, out: 18, center: 14, wall: true,
+      draw: () => [L(0, 0, 10, 0), R(10, -4, 8, 8, FILL)],
+    },
+    aftakdoos: {
+      naam: 'Aftakdoos', w: 22, out: 20, center: 15, wall: false,
+      draw: () => [L(0, 0, 10, 0), C(15, 0, 5), C(15, 0, 1.6, FILL)],
+    },
+    toestel: {
+      naam: 'Toestel (vrije tekst)',
+      def: { tekst: 'T' },
+      fields: [{ k: 'tekst', l: 'Tekst in het kader (max. 4)', t: 'text', max: 4 }],
+      draw: (p) => boxText(String(p.tekst || '?').slice(0, 4)),
+      variant: (p) => 'Toestel "' + String(p.tekst || '?').slice(0, 4) + '"',
+    },
+  };
+  Object.keys(LOADS).forEach((k) => {
+    const s = LOADS[k];
+    if (!s.groep) s.groep = 'Toestellen';
+    if (s.w == null) { s.w = 36; s.out = 34; s.center = 21; }
+    if (s.wall == null) s.wall = true;
+    if (!s.profiel) s.profiel = 'stop';
+    s.def = Object.assign({ ruimte: '' }, s.def);
+    s.fields = [{ k: 'ruimte', l: 'Ruimte / plaats', t: 'text', ph: 'bv. Keuken' }].concat(s.fields || []);
+  });
+  EDS.LOADS = LOADS;
+
+  /* Symbool van een verbruiker: { prims, w, out, center, wall } */
+  EDS.loadSymbol = function (kind, props) {
+    const s = LOADS[kind];
+    if (!s) return { prims: boxText('?'), w: 36, out: 34, center: 21, wall: true };
+    const p = props || s.def;
+    const d = (s.dims && s.dims(p)) || s;
+    const wall = kind === 'lichtpunt' ? p.type === 'wand' : s.wall;
+    return { prims: s.draw(p), w: d.w, out: d.out, center: d.center, wall };
+  };
+  EDS.loadName = function (kind, props) {
+    const s = LOADS[kind];
+    if (!s) return kind;
+    return s.variant ? s.variant(props || s.def) : s.naam;
+  };
+
+  /* ---------- beveiligingen (in het bord, op de lijn) ---------- */
+  const DEV_W = (EDS.DEV_W = 92);
+  function poles(n) {
+    const out = [], x0 = 15 - ((n - 1) * 4) / 2;
+    for (let i = 0; i < n; i++) out.push(L(x0 + i * 4 - 2.5, 5, x0 + i * 4 + 2.5, -5, { w: 1 }));
+    return out;
+  }
+  const BLADE = [L(0, 0, 34, 0), L(34, 0, 56, -13), L(58, 0, DEV_W, 0)];
+  const FLAG = P('M46.9,-7.6 L52.1,-10.7 L49.5,-15 L44.4,-11.9 Z', FILL);
+  const TOROID = E(74, 0, 4.5, 9.5);
+  EDS.protSymbol = function (kind, p) {
+    p = p || {};
+    const n = Math.max(1, Math.min(4, +p.polen || 2));
+    switch (kind) {
+      case 'zekering': return [L(0, 0, 34, 0), R(34, -5.5, 24, 11), L(34, 0, 58, 0, { w: 1 }), L(58, 0, DEV_W, 0), ...poles(n)];
+      case 'differentieel': return [...BLADE, TOROID, ...poles(n)];
+      case 'diffautomaat': return [...BLADE, FLAG, TOROID, ...poles(n)];
+      case 'scheider': return [...BLADE, L(58, -4.5, 58, 4.5), ...poles(n)];
+      default: return [...BLADE, FLAG, ...poles(n)];
+    }
+  };
+
+  /* ---------- losse symbolen voor het situatieschema ---------- */
+  EDS.PLAN_EXTRA = {
+    bord: { naam: 'Verdeelbord', w: 14, center: 7, wall: true, draw: () => [R(0, -22, 14, 44), P('M0,-22 L14,-22 L14,22 Z', FILL)] },
+    teller: { naam: 'Teller (kWh)', w: 30, center: 15, wall: true, draw: () => [R(2, -13, 24, 26), T(14, 3.3, 'kWh', { anchor: 'middle', size: 8.5, bold: 1 })] },
+    aarding: { naam: 'Aardingsonderbreker', w: 26, center: 12, wall: true, draw: () => [L(2, 0, 12, 0), L(12, -9, 12, 9), L(16, -6, 16, 6), L(20, -3, 20, 3)] },
+  };
+  EDS.planSymbol = function (kind, props) {
+    const x = EDS.PLAN_EXTRA[kind];
+    if (x) return { prims: x.draw(props || {}), w: x.w, center: x.center, wall: x.wall };
+    return EDS.loadSymbol(kind, props);
+  };
+  EDS.planName = function (kind, props) {
+    return EDS.PLAN_EXTRA[kind] ? EDS.PLAN_EXTRA[kind].naam : EDS.loadName(kind, props);
+  };
+})();

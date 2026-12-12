@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draadplan</title>
+<meta name="claude:search" content="Draadplan is een tekenprogramma voor Belgische elektriciens. Je bouwt een eendraadschema door links een symbool te kiezen en op het schema te klikken, tekent het situatieschema op een grondplan en maakt een PDF met beide schema's en de gegevens van klant en installateur. Het controleert een aantal AREI-regels. Ook bekend als eendraadschema-tekenaar of ééndraadschema software.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span class="nm">Draadplan</span></div>
+    <button class="proj-btn" id="btn-projects" title="Projecten beheren"><small>Project</small><span id="proj-name"></span></button>
+    <nav class="tabs" id="tabs" aria-label="Stappen">
+      <a href="#gegevens" data-tab="gegevens"><span class="n">1</span>Gegevens</a>
+      <a href="#eendraad" data-tab="eendraad"><span class="n">2</span>Eendraadschema</a>
+      <a href="#situatie" data-tab="situatie"><span class="n">3</span>Situatieschema</a>
+      <a href="#pdf" data-tab="pdf"><span class="n">4</span>PDF</a>
+    </nav>
+    <span class="spacer"></span>
+    <button class="tbtn" id="btn-undo" title="Ongedaan maken (Ctrl+Z)">↶<span class="hide-s"> Ongedaan</span></button>
+    <button class="tbtn" id="btn-redo" title="Opnieuw (Ctrl+Y)">↷</button>
+    <button class="arei-btn" id="btn-arei" title="AREI-controle bekijken"><span class="dot" id="arei-n">0</span><span class="lbl">AREI-controle</span></button>
+    <claude-share></claude-share>
+  </header>
+  <main>
+    <section class="view" id="view-gegevens"><div class="page-scroll" id="gegevens"></div></section>
+    <section class="view work" id="view-eendraad">
+      <aside class="palette" id="pal-eendraad" aria-label="Tekentools"></aside>
+      <div class="stage">
+        <div class="stage-bar" id="bar-eendraad"></div>
+        <div class="canvas-scroll" id="schema-scroll"><div class="paper" id="schema-paper"></div></div>
+        <div class="hint" id="hint-eendraad"></div>
+      </div>
+      <aside class="inspector" id="insp-eendraad" aria-label="Eigenschappen"></aside>
+    </section>
+    <section class="view work" id="view-situatie">
+      <aside class="palette" id="pal-situatie" aria-label="Tekentools"></aside>
+      <div class="stage">
+        <div class="stage-bar" id="bar-situatie"></div>
+        <div class="plan-host" id="plan-host"></div>
+        <div class="hint" id="hint-situatie"></div>
+      </div>
+      <aside class="inspector" id="insp-situatie" aria-label="Eigenschappen"></aside>
+    </section>
+    <section class="view" id="view-pdf"><div class="page-scroll" id="pdf"></div></section>
+  </main>
+</div>
+<div id="modal-root"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file-import" accept=".json,application/json" hidden>
+<input type="file" id="file-bg" accept="image/png,image/jpeg,image/webp" hidden>
+<script src="js/symbols.js"></script>
+<script src="js/model.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/plan.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/demo.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
